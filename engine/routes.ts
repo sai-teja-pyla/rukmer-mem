@@ -1008,7 +1008,7 @@ export function mountMemoryEngine(app: Express) {
         lastUsed: null,
         ownerUid,
         source: 'console',
-        createdBy: { uid: ownerUid, email: req.memoryUser?.email, name: req.memoryUser?.name },
+        createdBy: { uid: ownerUid, email: req.memoryUser?.email || '', name: req.memoryUser?.name || '' },
         teamId: String(req.body?.teamId || ''),
         orgId: String(req.body?.orgId || ''),
         readOnly: false,

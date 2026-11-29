@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { stripUndefined } from './stripUndefined.js';
 
 export type OauthLinkRecord = { uid: string; purpose: string; type: string; exp: number };
 
@@ -32,7 +33,7 @@ type FirestoreDb = {
 export function firestoreOauthStore(db: FirestoreDb): OauthNonceStore {
   return {
     async save(nonce, rec) {
-      await (db.collection('oauthLinkStates').doc(nonce) as { set(data: object): Promise<unknown> }).set(rec);
+      await (db.collection('oauthLinkStates').doc(nonce) as { set(data: object): Promise<unknown> }).set(stripUndefined(rec));
     },
     async take(nonce) {
       const ref = db.collection('oauthLinkStates').doc(nonce);

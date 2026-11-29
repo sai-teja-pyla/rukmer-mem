@@ -20,6 +20,7 @@
     "tier1-upgrades": "tsx engine/tier1-upgrades-test.ts",
     "gmail-oauth-health": "tsx engine/gmail-oauth-health-test.ts",
     "memory-load": "tsx src/pages/console/memory-load.test.tsx",
+    "keys-create": "tsx engine/keys-create-test.tsx",
     "extension-tests": "tsx extension/src/lib/extension.test.ts",
     "server": "nodemon --exec tsx server.ts",
     "dev": "vite",

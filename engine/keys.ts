@@ -1,19 +1,50 @@
 import { getState, mergeRemoteApiKeys, sha, type ApiKeyRec, type OauthRefreshRec } from './core.js';
+import { stripUndefined } from './stripUndefined.js';
 import { listMyTeams } from './teams.js';
 
 const COLLECTION = 'rukmerApiKeys';
+
+type KeyWriter = (collection: string, id: string, data: Record<string, unknown>) => void;
+let keyWriterForTests: KeyWriter | null = null;
+
+/** Records the document that would be sent to Firestore. Production writes are unchanged. */
+export function setKeyWriterForTests(writer: KeyWriter | null) {
+  keyWriterForTests = writer;
+}
 
 export function keysAreDurable() {
   return !!process.env.K_SERVICE || process.env.MEMORY_KEYS_FIRESTORE === '1';
 }
 
+let firestoreDb: Promise<import('firebase-admin').firestore.Firestore | null> | null = null;
+
 async function db() {
   if (!keysAreDurable()) return null;
-  const admin = (await import('firebase-admin')).default;
-  if (!admin.apps.length) {
-    admin.initializeApp({ credential: admin.credential.applicationDefault() });
+  if (!firestoreDb) {
+    firestoreDb = (async () => {
+      const admin = (await import('firebase-admin')).default;
+      if (!admin.apps.length) {
+        admin.initializeApp({ credential: admin.credential.applicationDefault() });
+      }
+      const firestore = admin.firestore();
+      try {
+        firestore.settings({ ignoreUndefinedProperties: true });
+      } catch {
+        /* Another caller already used this Firestore instance. */
+      }
+      return firestore;
+    })();
   }
-  return admin.firestore();
+  return firestoreDb;
+}
+
+async function putDoc(collection: string, id: string, data: Record<string, unknown>, merge = false) {
+  const clean = stripUndefined(data);
+  keyWriterForTests?.(collection, id, clean);
+  const firestore = await db();
+  if (!firestore) return;
+  if (merge) await firestore.collection(collection).doc(id).set(clean, { merge: true });
+  else await firestore.collection(collection).doc(id).set(clean);
 }
 
 function asRec(hash: string, data: Partial<ApiKeyRec>): ApiKeyRec {
@@ -42,9 +73,7 @@ function cache(rec: ApiKeyRec) {
 
 export async function rememberKey(rec: ApiKeyRec) {
   cache(rec);
-  const firestore = await db();
-  if (!firestore) return;
-  await firestore.collection(COLLECTION).doc(rec.hash).set({
+  await putDoc(COLLECTION, rec.hash, {
     id: rec.id,
     name: rec.name,
     prefix: rec.prefix,
@@ -98,18 +127,14 @@ export async function touchKey(hash: string) {
   const now = new Date().toISOString();
   const rec = getState().apiKeys.find((k) => k.hash === hash);
   if (rec) rec.lastUsed = now;
-  const firestore = await db();
-  if (!firestore) return;
-  await firestore.collection(COLLECTION).doc(hash).set({ lastUsed: now }, { merge: true }).catch(() => undefined);
+  await putDoc(COLLECTION, hash, { lastUsed: now }, true).catch(() => undefined);
 }
 
 export async function saveRefresh(rec: OauthRefreshRec) {
   const state = getState();
   state.oauthRefreshes = (state.oauthRefreshes || []).filter((row) => row.hash !== rec.hash && row.exp > Date.now());
   state.oauthRefreshes.push(rec);
-  const firestore = await db();
-  if (!firestore) return;
-  await firestore.collection('rukmerOauthRefresh').doc(rec.hash).set({
+  await putDoc('rukmerOauthRefresh', rec.hash, {
     keyHash: rec.keyHash,
     uid: rec.uid,
     exp: rec.exp,

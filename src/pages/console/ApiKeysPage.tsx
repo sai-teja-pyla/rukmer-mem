@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { KeyRound, Plus, X } from 'lucide-react';
+import { KeyRound, Plus } from 'lucide-react';
 import { PageHeader, DocLink, Panel, EmptyState, TableHead, PrimaryButton } from '../../components/console/ui';
 import { engine } from '../../services/engineClient';
+import { CreateKeyModal } from './CreateKeyModal';
 
 export default function ApiKeysPage() {
   const [params] = useSearchParams();
@@ -13,6 +14,9 @@ export default function ApiKeysPage() {
   const [check, setCheck] = useState('');
   const [checkMsg, setCheckMsg] = useState('');
   const [error, setError] = useState('');
+  const [createError, setCreateError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [nameQ, setNameQ] = useState('');
   const [sourceQ, setSourceQ] = useState('');
   const [creatorQ, setCreatorQ] = useState('');
@@ -24,6 +28,31 @@ export default function ApiKeysPage() {
   useEffect(() => {
     load();
   }, [nameQ, sourceQ, creatorQ]);
+
+  const openCreate = () => {
+    setCreateError('');
+    setSecret('');
+    setCopied(false);
+    setOpen(true);
+  };
+
+  const createKey = async () => {
+    if (busy) return;
+    setBusy(true);
+    setCreateError('');
+    try {
+      const rec = await engine.createKey(name || 'Untitled');
+      setCreated((p) => [rec, ...(p || [])]);
+      setSecret(rec.secret || '');
+      setName('');
+      setCopied(false);
+    } catch (e: any) {
+      setSecret('');
+      setCreateError(e.message || 'Could not create a key');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div className="max-w-[1100px] mx-auto">
@@ -88,7 +117,7 @@ export default function ApiKeysPage() {
                   <a href="/docs#api-keys" className="text-[13px] text-[#60a5fa]">
                     Learn how ↗
                   </a>
-                  <PrimaryButton onClick={() => setOpen(true)}>
+                  <PrimaryButton onClick={openCreate}>
                     <Plus size={14} /> Create key
                   </PrimaryButton>
                 </div>
@@ -124,7 +153,7 @@ export default function ApiKeysPage() {
                 </div>
               ))}
               <div className="p-3">
-                <PrimaryButton onClick={() => setOpen(true)}>
+                <PrimaryButton onClick={openCreate}>
                   <Plus size={14} /> Create key
                 </PrimaryButton>
               </div>
@@ -134,44 +163,20 @@ export default function ApiKeysPage() {
       </Panel>
 
       {open && (
-        <div className="fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-xl border border-white/[0.1] bg-[#161618] p-4">
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-[15px] font-medium text-white">Create API key</p>
-              <button onClick={() => setOpen(false)}>
-                <X size={16} className="text-zinc-500" />
-              </button>
-            </div>
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Key name"
-              className="w-full h-9 px-3 rounded-lg border border-white/[0.08] bg-[#0c0c0e] text-[13px] outline-none mb-3"
-            />
-            <p className="text-[12px] text-zinc-500 mb-4">The secret is shown once. Store it in your agent config.</p>
-            {secret && <p className="text-[12px] font-mono text-emerald-400 mb-3 break-all">{secret}</p>}
-            <div className="flex justify-end gap-2">
-              <button onClick={() => setOpen(false)} className="h-8 px-3 text-[13px] text-zinc-400">
-                Cancel
-              </button>
-              <PrimaryButton
-                onClick={async () => {
-                  try {
-                    const rec = await engine.createKey(name || 'Untitled');
-                    setCreated((p) => [rec, ...(p || [])]);
-                    setSecret(rec.secret || '');
-                    setName('');
-                    setError('');
-                  } catch (e: any) {
-                    setError(e.message || 'Could not create a key');
-                  }
-                }}
-              >
-                Create
-              </PrimaryButton>
-            </div>
-          </div>
-        </div>
+        <CreateKeyModal
+          name={name}
+          secret={secret}
+          error={createError}
+          busy={busy}
+          copied={copied}
+          onName={setName}
+          onClose={() => setOpen(false)}
+          onCreate={() => void createKey()}
+          onCopy={() => {
+            void navigator.clipboard?.writeText(secret).catch(() => undefined);
+            setCopied(true);
+          }}
+        />
       )}
     </div>
   );

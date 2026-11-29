@@ -6,6 +6,7 @@ import express from 'express';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { fileURLToPath } from 'url';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rukmer-store-'));
 process.env.MEMORY_DATA_DIR = dir;
@@ -337,7 +338,7 @@ function sourceFiles(root: string, out: string[]) {
   }
 }
 const files: string[] = [];
-sourceFiles(path.resolve(path.dirname(new URL(import.meta.url).pathname), '..'), files);
+sourceFiles(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), files);
 const aclHits = files.filter((file) => /makePublic|predefinedAcl|publicRead/.test(fs.readFileSync(file, 'utf8')));
 check('application code sets no public object acl', aclHits.length === 0, aclHits.join(','));
 
