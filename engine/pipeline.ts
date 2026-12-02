@@ -21,7 +21,7 @@ import { EMBED_MODEL, embedMany, embedQuery, extractGraph, generateText, hasLlm,
 import { deriveFacts, upsertFacts } from './facts.js';
 import { looksLikePdf, textFromPdf, textFromPdfBase64 } from './pdf.js';
 import { describeImage } from './vision.js';
-import { isChatter, isUsefulFact, looksLikeDurableFact, preferenceFromContext, sanitiseGraph } from './quality.js';
+import { isChatter, isRecallQuestion, isUsefulFact, looksLikeDurableFact, memoryUtterance, preferenceFromContext, sanitiseGraph } from './quality.js';
 import { applyDecay } from './memory.js';
 import { buildMemoryInjection } from './inject.js';
 import { canAccessTag, homeTag, ownsTag, scopeFromTag, uidFromTag } from './tenancy.js';
@@ -875,10 +875,13 @@ export async function commitImportantMemory(input: {
   const scope = input.scope === 'team' || input.visibility === 'team' ? 'team' : 'private';
   const team = scope === 'team' && input.actorId ? pickTeam(input.actorId, input.teamId) : undefined;
   const tag = team ? teamContainer(team.id) : input.containerTag;
-  const raw = String(input.text || '').trim();
+  let raw = String(input.text || '').trim();
   if (!tag) throw new Error('containerTag required');
   if (!raw) return { skipped: true, reason: 'empty', facts: 0, document: null };
-  if (isChatter(raw) && !looksLikeDurableFact(raw)) {
+  if (isRecallQuestion(raw)) return { skipped: true, reason: 'not-durable', facts: 0, document: null };
+  raw = raw.replace(/\?\s*$/, '').trim();
+  if (!raw) return { skipped: true, reason: 'empty', facts: 0, document: null };
+  if ((isChatter(raw) || AUTO_SAVE_SOURCES.has(String(input.source || ''))) && !looksLikeDurableFact(raw)) {
     return { skipped: true, reason: 'not-durable', facts: 0, document: null };
   }
   const quick = sanitiseGraph(heuristicExtract(raw));
@@ -913,11 +916,7 @@ export async function commitImportantMemory(input: {
     return { saved: true, skipped: false, type: 'raw', facts: 0, document: doc.document, chunks: doc.chunks };
   }
   const text = triples
-    .map((t) => {
-      const line = `${t.subject} ${String(t.predicate).replace(/_/g, ' ')} ${t.object}.`;
-      const drink = t.predicate === 'prefers' && /\b(espresso|coffee|latte|cappuccino|tea|mocha|americano|matcha|chai|milk)\b/i.test(t.object);
-      return drink ? `${line} coffee drink` : line;
-    })
+    .map((t) => `${t.subject} ${String(t.predicate).replace(/_/g, ' ')} ${t.object}.`)
     .join('\n');
   const state = getState();
   for (const e of graph.entities || []) {
@@ -1016,12 +1015,13 @@ export async function rememberTranscript(input: {
     .filter((m) => m.text);
   if (!turns.length) throw new Error('No messages to remember');
   const userTurns = turns.filter((m) => m.role === 'user' || m.role === 'human');
-  const latest = userTurns[userTurns.length - 1]?.text || '';
+  const spoken = userTurns[userTurns.length - 1]?.text || '';
+  const latest = memoryUtterance(spoken);
   const context = turns
-    .filter((m) => m.text !== latest)
+    .filter((m) => m.text !== spoken)
     .map((m) => m.text)
     .join('\n');
-  const userText = (looksLikeDurableFact(latest) ? latest : preferenceFromContext(latest, context)).trim();
+  const userText = (latest && looksLikeDurableFact(latest) ? latest : preferenceFromContext(latest, context)).trim();
   if (!userText || !looksLikeDurableFact(userText)) {
     return { skipped: true, reason: 'not-durable', facts: 0, document: null };
   }

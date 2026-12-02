@@ -3,12 +3,14 @@ import { useOutletContext } from 'react-router-dom';
 import { Library, Search } from 'lucide-react';
 import { PageHeader, Panel, EmptyState, PrimaryButton, GhostButton, StatusBadge } from '../../components/console/ui';
 import { engine } from '../../services/engineClient';
+import { visibleMemory } from './memoryText';
 
 type Doc = {
   id: string;
   title?: string;
   preview?: string;
   text?: string;
+  originalText?: string;
   createdAt?: string;
   source?: string;
   containerTag?: string;
@@ -154,29 +156,32 @@ export default function MemoriesPage() {
                 body={docs.length ? 'Try a different search.' : 'Add a note, or import a document. It will show up here.'}
               />
             ) : (
-              shown.map((doc) => (
-                <div key={doc.id} className="px-4 py-3 border-t border-white/[0.06] first:border-t-0">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-[13.5px] text-zinc-100 break-words [overflow-wrap:anywhere]">{doc.title || 'Untitled memory'}</p>
-                      <p className="text-[11px] text-zinc-500">{spaceName}</p>
-                      <StatusBadge status={doc.processingStatus} reason={doc.memoryStatusReason} />
-                      <p className="text-[12.5px] text-zinc-400 mt-1 max-h-14 overflow-hidden whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{doc.preview || doc.text || 'No text'}</p>
-                      <p className="text-[11px] text-zinc-500 mt-1">{when(doc.createdAt)}{doc.source ? ` · ${doc.source}` : ''}</p>
-                    </div>
-                    {pending === doc.id ? (
-                      <div className="shrink-0 flex items-center gap-1.5">
-                        <button type="button" className="h-8 px-2.5 rounded-lg bg-red-500/20 text-[12px] text-red-100" disabled={busy} onClick={() => void remove(doc)}>
-                          Delete
-                        </button>
-                        <GhostButton onClick={() => setPending(null)}>Cancel</GhostButton>
+              shown.map((doc) => {
+                const copy = visibleMemory(doc);
+                return (
+                  <div key={doc.id} className="px-4 py-3 border-t border-white/[0.06] first:border-t-0">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-[13.5px] text-zinc-100 break-words [overflow-wrap:anywhere]">{copy.title}</p>
+                        <p className="text-[11px] text-zinc-500">{spaceName}</p>
+                        <StatusBadge status={doc.processingStatus} reason={doc.memoryStatusReason} />
+                        <p className="text-[12.5px] text-zinc-400 mt-1 max-h-14 overflow-hidden whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{copy.body}</p>
+                        <p className="text-[11px] text-zinc-500 mt-1">{when(doc.createdAt)}{doc.source ? ` · ${doc.source}` : ''}</p>
                       </div>
-                    ) : (
-                      <GhostButton onClick={() => setPending(doc.id)}>Delete</GhostButton>
-                    )}
+                      {pending === doc.id ? (
+                        <div className="shrink-0 flex items-center gap-1.5">
+                          <button type="button" className="h-8 px-2.5 rounded-lg bg-red-500/20 text-[12px] text-red-100" disabled={busy} onClick={() => void remove(doc)}>
+                            Delete
+                          </button>
+                          <GhostButton onClick={() => setPending(null)}>Cancel</GhostButton>
+                        </div>
+                      ) : (
+                        <GhostButton onClick={() => setPending(doc.id)}>Delete</GhostButton>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </Panel>
           {undo ? (

@@ -118,14 +118,34 @@ export function isUsefulFact(t: { subject?: string; predicate?: string; object?:
   return true;
 }
 
+const EXPLICIT_MEMORY = /\b(remember that|please remember|save this|note that|don't forget|do not forget)\b/i;
+
+/** A recall question is not a fact. "which coffee do I like" and "whats my coffee drink" count too. */
+export function isRecallQuestion(text: string) {
+  const t = String(text || '').trim();
+  if (!t || EXPLICIT_MEMORY.test(t)) return false;
+  const body = t.replace(/[?!]+\s*$/g, '').trim();
+  if (/^(do|does|did)\s+not\b/i.test(body) || /^don'?t\b/i.test(body)) return false;
+  if (/^how\s+(i|we|my)\b/i.test(body)) return false;
+  return /^(what|whats|what's|who|whose|where|when|why|which|how|do|does|did|is|are|am|can|could|would|should|tell|show)\b/i.test(body);
+}
+
+/** Drop a recall question. A statement with a trailing question mark keeps the statement. */
+export function memoryUtterance(text: string) {
+  const t = String(text || '').trim();
+  if (!t || isRecallQuestion(t)) return '';
+  return t.replace(/\?\s*$/, '').trim();
+}
+
 export function isChatter(text: string) {
   const t = text.trim();
   if (t.length < 8) return true;
   if (/^\s*(thanks|thank you|ok|okay|cool|got it|sounds good|lol|haha|nice|hi|hello|hey|good morning|good night)\b/i.test(t) && t.length < 90) {
     return true;
   }
+  if (isRecallQuestion(t)) return true;
   if (/^\s*(what|who|where|when|how|why|do you|can you|could you|tell me|show me)\b/i.test(t)) {
-    return !/\b(remember|don't forget|do not forget)\b/i.test(t);
+    return !EXPLICIT_MEMORY.test(t);
   }
   return false;
 }
@@ -133,9 +153,10 @@ export function isChatter(text: string) {
 const PREFERENCE_STATEMENT = /\b(?:i|we)\s+(?:like|love|prefer|drink)\b|\b(?:my favourite|my favorite|favourite|favorite|my coffee|i drink)\b/i;
 
 export function looksLikeDurableFact(text: string) {
-  const t = text.trim();
+  const t = memoryUtterance(text.trim()) || (EXPLICIT_MEMORY.test(text) ? text.trim() : '');
   if (!t) return false;
-  const explicit = /\b(remember that|please remember|save this|note that|don't forget|do not forget)\b/i.test(t);
+  const explicit = EXPLICIT_MEMORY.test(t);
+  if (isRecallQuestion(t)) return false;
   if (isChatter(t) && !explicit) return false;
   if (PREFERENCE_STATEMENT.test(t) || explicit) return true;
   if (t.length < 12) return false;
