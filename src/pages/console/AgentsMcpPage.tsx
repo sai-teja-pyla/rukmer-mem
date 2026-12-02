@@ -4,6 +4,14 @@ import { Link } from 'react-router-dom';
 import { Bot, Copy, Check } from 'lucide-react';
 import { PageHeader, DocLink, Panel, EmptyState, TableHead, PrimaryButton, Toggle } from '../../components/console/ui';
 import { mcpUrl as liveMcpUrl } from '../../services/aiConnectors';
+import { routerExampleModel } from '../../../engine/models';
+
+const ROUTER_EXAMPLE = {
+  gemini: routerExampleModel('gemini'),
+  openai: routerExampleModel('openai'),
+  anthropic: routerExampleModel('anthropic'),
+  grok: routerExampleModel('grok'),
+};
 import { BrowserAppCard, GmailAppCard } from './AppConnections';
 
 function ConnectedAgents() {
@@ -334,11 +342,11 @@ curl https://app.rukmer.com/v1/chat/completions \\
   -H "x-rukmer-memory: on" \\
   -H "Content-Type: application/json" \\
   -H "x-gemini-key: $GEMINI_API_KEY" \\
-  -d '{"model":"gemini-3.8-flash","messages":[{"role":"user","content":"What do you know about me?"}]}'
+  -d '{"model":"${ROUTER_EXAMPLE.gemini}","messages":[{"role":"user","content":"What do you know about me?"}]}'
 
-# GPT:    x-openai-key + model gpt-4o-mini
-# Claude: x-anthropic-key + model claude-sonnet-4-5
-# Grok:   x-grok-key + model grok-3-mini
+# GPT:    x-openai-key + model ${ROUTER_EXAMPLE.openai}
+# Claude: x-anthropic-key + model ${ROUTER_EXAMPLE.anthropic}
+# Grok:   x-grok-key + model ${ROUTER_EXAMPLE.grok}
 # Cursor / OpenAI SDK: baseURL https://app.rukmer.com/v1
 
 GET  /v1/models

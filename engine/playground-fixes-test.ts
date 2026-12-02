@@ -18,10 +18,11 @@ delete process.env.XAI_API_KEY;
 delete process.env.GROK_API_KEY;
 
 const { needsMemory, selectMemories } = await import('./relevance.js');
-const { looksLikeDurableFact } = await import('./quality.js');
-const { currentModel, MODEL_CATALOG } = await import('./models.js');
+const { isRecallQuestion, looksLikeDurableFact } = await import('./quality.js');
+const { currentModel, MODEL_CATALOG, modelShown, routerExampleModel } = await import('./models.js');
 const { runMemoryTool } = await import('./tools.js');
-const { openPlaygroundSession } = await import('../src/pages/console/playgroundSession.js');
+const { appendPlaygroundTurn, openPlaygroundSession, playgroundThreads } = await import('../src/pages/console/playgroundSession.js');
+const { visibleMemory } = await import('../src/pages/console/memoryText.js');
 const { completeChat, keyFor, missingKeyMessage, providerStatus } = await import('./router.js');
 const { MEMORY_TOOLS } = await import('./tools.js');
 const { MCP_INSTRUCTIONS, CHATGPT_OPENAPI } = await import('./mcp.js');
@@ -63,7 +64,17 @@ check('kept score is at least strictness', likeHits.every((hit) => Number(hit.sc
 check('I like espresso is durable', looksLikeDurableFact('I like espresso') === true);
 check('thanks is not a durable fact', looksLikeDurableFact('Thanks that was helpful') === false);
 check('a coffee question is not stored', looksLikeDurableFact('What coffee do I prefer today?') === false);
+check('which and whats questions are not facts', isRecallQuestion('which coffee drink do I like?') && isRecallQuestion('whats my coffee drink') && isRecallQuestion('what kind of coffee drink do I like?') && looksLikeDurableFact('Do I like iced oat milk lattes?') === false);
+check('a stated preference stays a fact', looksLikeDurableFact('I prefer iced oat milk lattes') === true && looksLikeDurableFact('I prefer iced oat milk lattes?') === true);
 check('legacy model ids map forward', currentModel('gpt-4o-mini') === 'gpt-6.2-astra' && currentModel('gemini-3.8-flash') === 'gemini-4-hydrogen' && currentModel('claude-sonnet-4-5') === 'claude-sonnet-5-5' && currentModel('grok-3-mini') === 'grok-4.7');
+check('the shown model is the one that answered', modelShown('gemini-4-hydrogen', 'gemini-3.8-flash') === 'gemini-3.8-flash' && modelShown('gemini-4-hydrogen', '') === 'gemini-4-hydrogen' && modelShown('gpt-4o-mini', 'gpt-4o-mini') === 'gpt-4o-mini');
+check(
+  'router examples are the models the server calls',
+  routerExampleModel('gemini') === 'gemini-4-hydrogen' &&
+    routerExampleModel('openai') === 'gpt-6.2-astra' &&
+    routerExampleModel('anthropic') === 'claude-sonnet-5-5' &&
+    routerExampleModel('grok') === 'grok-4.7'
+);
 
 const officialIds = [
   'gemini-4-hydrogen',
@@ -117,6 +128,22 @@ check(
     !playgroundSource.includes('Gemini 4 Hydrogen Agentic') &&
     !playgroundSource.includes("{memoryMode === 'agentic' ? 'Agentic' : 'Auto'} <ChevronDown")
 );
+const agentsSource = fs.readFileSync(new URL('../src/pages/console/AgentsMcpPage.tsx', import.meta.url), 'utf8');
+check(
+  'new chats append onto the visible thread',
+  playgroundSource.includes('playgroundThreads(') &&
+    playgroundSource.includes('appendPlaygroundTurn(') &&
+    playgroundSource.includes('modelShown(') &&
+    !playgroundSource.includes('openPlaygroundSession(')
+);
+check(
+  'the apps page names the models the router calls',
+  agentsSource.includes('routerExampleModel(') &&
+    !agentsSource.includes('gemini-3.8-flash') &&
+    !agentsSource.includes('gpt-4o-mini') &&
+    !agentsSource.includes('claude-sonnet-4-5') &&
+    !agentsSource.includes('grok-3-mini')
+);
 check('needs api key hint is no longer pale amber', !playgroundSource.includes('text-amber-200/90') && playgroundSource.includes('needs-key'));
 check(
   'composer pins send on one row',
@@ -165,6 +192,35 @@ check(
 check('a fresh playground visit starts a new chat', (() => {
   const opened = openPlaygroundSession([{ id: 'old', title: 'Yesterday', updatedAt: '', messages: [{ role: 'user', text: 'I like espresso' }] }]);
   return opened.active.messages.length === 0 && opened.history.length === 1 && opened.history[0].id === 'old';
+})());
+check('a new chat keeps one thread id', (() => {
+  const stamp = Date.now;
+  let tick = 1_700_000_000_000;
+  Date.now = () => (tick += 5);
+  try {
+    const first = openPlaygroundSession([]);
+    const second = openPlaygroundSession([]);
+    const opened = playgroundThreads([{ id: 'old', title: 'Yesterday', updatedAt: '', messages: [{ role: 'user', text: 'I like espresso' }] }]);
+    const sent = appendPlaygroundTurn(opened.threads, 'chat_missing', (thread) => ({
+      ...thread,
+      messages: [...thread.messages, { role: 'user', text: 'I prefer iced oat milk lattes' }],
+    }));
+    const failed = appendPlaygroundTurn(sent.threads, sent.threadId, (thread) => ({
+      ...thread,
+      messages: [...thread.messages, { role: 'assistant', text: 'The model did not reply.', error: true }],
+    }));
+    const visible = sent.threads.find((thread) => thread.id === opened.threadId);
+    return (
+      first.active.id !== second.active.id &&
+      opened.threadId === opened.threads[0].id &&
+      opened.threads.some((thread) => thread.id === 'old') &&
+      sent.threadId === opened.threadId &&
+      visible?.messages.some((message) => message.text === 'I prefer iced oat milk lattes') === true &&
+      failed.threads.some((thread) => thread.id === opened.threadId && thread.messages.some((message) => message.text === 'The model did not reply.'))
+    );
+  } finally {
+    Date.now = stamp;
+  }
 })());
 const filler = selectMemories(
   'Can you tell me what you know?',
@@ -402,6 +458,53 @@ const espresso = await rememberTranscript({
 const coffeeHit = await searchMemory('What coffee do I like?', { containerTag: homeTag('prefuser'), actorId: 'prefuser', topK: 4, strictness: 0.4 });
 const toolCoffee = await runMemoryTool('searchMemories', { query: 'What kind of coffee do I like?', scope: 'all' }, 'prefuser');
 check('playground save is not skipped', espresso.skipped !== true, JSON.stringify(espresso).slice(0, 160));
+const askTag = homeTag('askuser');
+const asked = await rememberTranscript({
+  containerTag: askTag,
+  source: 'playground',
+  actorId: 'askuser',
+  messages: [{ role: 'user', content: 'what kind of coffee drink do I like?' }],
+});
+const which = await rememberTranscript({
+  containerTag: askTag,
+  source: 'playground',
+  actorId: 'askuser',
+  messages: [{ role: 'user', content: 'which coffee drink do I like?' }],
+});
+const doILike = await rememberTranscript({
+  containerTag: askTag,
+  source: 'playground',
+  actorId: 'askuser',
+  messages: [{ role: 'user', content: 'Do I like iced oat milk lattes?' }],
+});
+const whats = await rememberTranscript({
+  containerTag: askTag,
+  source: 'playground',
+  actorId: 'askuser',
+  messages: [{ role: 'user', content: 'whats my coffee drink' }],
+});
+check(
+  'recall questions are not saved',
+  asked.skipped === true && which.skipped === true && doILike.skipped === true && whats.skipped === true && listDocuments(askTag, 'askuser').length === 0
+);
+const oatTag = homeTag('oatuser');
+const oat = await rememberTranscript({
+  containerTag: oatTag,
+  source: 'playground',
+  actorId: 'oatuser',
+  messages: [{ role: 'user', content: 'I prefer iced oat milk lattes' }],
+});
+const oatDocs = listDocuments(oatTag, 'oatuser');
+const oatCopy = visibleMemory(oatDocs[0] || {});
+check(
+  'a preference is stored without the coffee drink suffix',
+  oat.skipped !== true &&
+    oatDocs.length === 1 &&
+    !/coffee drink/i.test(`${oatDocs[0].title} ${oatDocs[0].preview}`) &&
+    !/\?/.test(`${oatDocs[0].title} ${oatDocs[0].preview}`) &&
+    /iced oat milk lattes/i.test(oatDocs[0].preview || '')
+);
+check('memories page shows the original statement', oatCopy.body === 'I prefer iced oat milk lattes' && !/coffee drink/i.test(oatCopy.title));
 check('coffee question finds espresso', [...coffeeHit.matches, ...(toolCoffee.matches || [])].some((hit) => /espresso/i.test(`${hit.text} ${hit.title || ''}`)));
 const follow = await rememberTranscript({
   containerTag: homeTag('followuser'),
@@ -548,12 +651,21 @@ const coffeeRes = {
     return this;
   },
 };
+const beforeQuestion = listDocuments(coffeeTag, 'coffeeuser').map((doc) => doc.id);
 await completeChat(coffeeReq as any, coffeeRes as any);
 const coffeeCitations = coffeeBody?.rukmer?.citations || [];
 check(
   'coffee question cites black coffee',
   coffeeCitations.length >= 1 && coffeeCitations.some((hit: { title?: string; text?: string }) => /black coffee/i.test(`${hit.title || ''} ${hit.text || ''}`)),
   JSON.stringify(coffeeCitations.map((hit: { title?: string; text?: string; score?: number }) => ({ title: hit.title, text: hit.text, score: hit.score })))
+);
+const afterQuestion = listDocuments(coffeeTag, 'coffeeuser');
+check(
+  'a playground question is not stored and the reply names the model that ran',
+  coffeeBody?.model === 'gemini-4-hydrogen' &&
+    modelShown('gemini-3.8-flash', coffeeBody?.model) === 'gemini-4-hydrogen' &&
+    afterQuestion.every((doc) => beforeQuestion.includes(doc.id)) &&
+    !afterQuestion.some((doc) => /what coffee do i like/i.test(`${doc.title} ${doc.preview} ${doc.originalText || ''}`))
 );
 coffeeReq.body = { ...coffeeReq.body, compareWithoutMemory: true };
 coffeeReq.headers = { ...coffeeReq.headers, 'x-rukmer-memory': 'off' };

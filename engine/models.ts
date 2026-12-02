@@ -51,3 +51,13 @@ export function currentModel(id: string) {
 export function geminiTryList(model: string) {
   return [...new Set([currentModel(model), 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-3.5-flash-lite'])];
 }
+
+/** The id to show. A completion response names the model that answered; otherwise the id we will send. */
+export function modelShown(selectedId: string, returnedId = '') {
+  const returned = String(returnedId || '').trim();
+  return returned || currentModel(selectedId);
+}
+
+export function routerExampleModel(provider: ModelChoice['provider']) {
+  return MODEL_CATALOG.find((model) => model.provider === provider)?.id || '';
+}
