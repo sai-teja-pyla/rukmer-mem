@@ -255,6 +255,7 @@ export async function completeChat(req: Request, res: Response) {
   let status = 200;
   let json: any = {};
   let answer = '';
+  let usedModel = model;
 
   if (provider === 'openai' || provider === 'grok') {
     const url =
@@ -300,6 +301,7 @@ export async function completeChat(req: Request, res: Response) {
       );
       text = up.json?.candidates?.[0]?.content?.parts?.map((p: any) => p.text).join('') || '';
       if (up.status < 400 && text) {
+        usedModel = m;
         json = openaiWrap(text, m, { raw: up.json });
         answer = text;
         status = up.status;
@@ -340,6 +342,7 @@ export async function completeChat(req: Request, res: Response) {
         : useMemory && citations.length === 0
           ? 'below threshold'
           : '';
+  if (status < 400 && answer) json = { ...(json || {}), model: usedModel };
   res.status(status).json({
     ...json,
     answer,

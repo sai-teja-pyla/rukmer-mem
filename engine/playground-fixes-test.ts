@@ -5,6 +5,8 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { countMemories } from '../src/services/memoryCount.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rukmer-play-'));
@@ -19,9 +21,12 @@ delete process.env.GROK_API_KEY;
 
 const { needsMemory, selectMemories } = await import('./relevance.js');
 const { looksLikeDurableFact } = await import('./quality.js');
-const { currentModel, MODEL_CATALOG } = await import('./models.js');
+const { currentModel, MODEL_CATALOG, shownModel } = await import('./models.js');
 const { runMemoryTool } = await import('./tools.js');
-const { openPlaygroundSession } = await import('../src/pages/console/playgroundSession.js');
+const { openPlaygroundSession, createPlaygroundState, appendPlayMessage, chatView, assistantText } = await import('../src/pages/console/playgroundSession.js');
+const { ChatTranscript } = await import('../src/pages/console/ChatTranscript.js');
+const { memoryDisplay } = await import('./memoryText.js');
+const { heuristicExtract } = await import('./llm.js');
 const { completeChat, keyFor, missingKeyMessage, providerStatus } = await import('./router.js');
 const { MEMORY_TOOLS } = await import('./tools.js');
 const { MCP_INSTRUCTIONS, CHATGPT_OPENAPI } = await import('./mcp.js');
@@ -63,6 +68,10 @@ check('kept score is at least strictness', likeHits.every((hit) => Number(hit.sc
 check('I like espresso is durable', looksLikeDurableFact('I like espresso') === true);
 check('thanks is not a durable fact', looksLikeDurableFact('Thanks that was helpful') === false);
 check('a coffee question is not stored', looksLikeDurableFact('What coffee do I prefer today?') === false);
+check('what kind of coffee is not a fact', looksLikeDurableFact('what kind of coffee drink do I like?') === false);
+check('do I like coffee is not a fact', looksLikeDurableFact('do I like coffee?') === false && looksLikeDurableFact('Do I prefer oat milk?') === false);
+check('whats my coffee is not a fact', looksLikeDurableFact('whats my coffee') === false);
+check('remember that still is a fact', looksLikeDurableFact('Please remember that I work at Rukmer') === true);
 check('legacy model ids map forward', currentModel('gpt-4o-mini') === 'gpt-6.2-astra' && currentModel('gemini-3.8-flash') === 'gemini-4-hydrogen' && currentModel('claude-sonnet-4-5') === 'claude-sonnet-5-5' && currentModel('grok-3-mini') === 'grok-4.7');
 
 const officialIds = [
@@ -166,6 +175,41 @@ check('a fresh playground visit starts a new chat', (() => {
   const opened = openPlaygroundSession([{ id: 'old', title: 'Yesterday', updatedAt: '', messages: [{ role: 'user', text: 'I like espresso' }] }]);
   return opened.active.messages.length === 0 && opened.history.length === 1 && opened.history[0].id === 'old';
 })());
+check('a new chat send renders bubbles and history', (() => {
+  const saved = [{ id: 'old', title: 'Yesterday', updatedAt: '', messages: [{ role: 'user' as const, text: 'I like espresso' }] }];
+  const opened = createPlaygroundState(saved);
+  const asked = appendPlayMessage(opened.threads, opened.threadId, { role: 'user', text: 'What city do I like?' });
+  const replied = appendPlayMessage(asked.threads, asked.threadId, { role: 'assistant', text: 'Lisbon.' });
+  const view = chatView(replied.threads, replied.threadId);
+  const html = renderToStaticMarkup(React.createElement(ChatTranscript, { messages: view.messages }));
+  const visible = html.replace(/&#x27;|&apos;/g, "'");
+  const mismatch = appendPlayMessage(opened.threads, 'chat_missing', { role: 'user', text: 'hello from a new chat' });
+  const mismatchView = chatView(mismatch.threads, mismatch.threadId);
+  const failed = appendPlayMessage(mismatch.threads, mismatch.threadId, { role: 'assistant', text: 'The model did not reply.', error: true });
+  const errorHtml = renderToStaticMarkup(React.createElement(ChatTranscript, { messages: chatView(failed.threads, failed.threadId).messages }));
+  return (
+    opened.threadId === opened.threads[0].id &&
+    opened.threadId !== 'old' &&
+    view.empty === false &&
+    view.messages.map((message) => message.text).join('|') === 'What city do I like?|Lisbon.' &&
+    view.history.some((thread) => thread.id === replied.threadId && thread.title !== 'New chat') &&
+    view.history.some((thread) => thread.id === 'old') &&
+    visible.includes('What city do I like?') &&
+    visible.includes('Lisbon.') &&
+    !visible.includes('See what Rukmer can do') &&
+    mismatchView.messages.some((message) => message.role === 'user' && message.text === 'hello from a new chat') &&
+    mismatchView.history.some((thread) => thread.id === mismatch.threadId) &&
+    errorHtml.includes('role="alert"') &&
+    errorHtml.includes('The model did not reply.')
+  );
+})());
+check(
+  'new chat keeps one thread id',
+  playgroundSource.includes('createPlaygroundState(') &&
+    playgroundSource.includes('appendPlayMessage(') &&
+    playgroundSource.includes('shownModel(') &&
+    !playgroundSource.includes('openPlaygroundSession(')
+);
 const filler = selectMemories(
   'Can you tell me what you know?',
   [
@@ -402,6 +446,53 @@ const espresso = await rememberTranscript({
 const coffeeHit = await searchMemory('What coffee do I like?', { containerTag: homeTag('prefuser'), actorId: 'prefuser', topK: 4, strictness: 0.4 });
 const toolCoffee = await runMemoryTool('searchMemories', { query: 'What kind of coffee do I like?', scope: 'all' }, 'prefuser');
 check('playground save is not skipped', espresso.skipped !== true, JSON.stringify(espresso).slice(0, 160));
+const espressoDocs = listDocuments(homeTag('prefuser'), 'prefuser');
+check(
+  'espresso memory is not a garbled fact line',
+  espressoDocs.length === 1 &&
+    !/coffee drink|\?/.test(`${espressoDocs[0].title} ${espressoDocs[0].preview}`) &&
+    espressoDocs[0].originalText === 'I like espresso' &&
+    memoryDisplay(espressoDocs[0])?.body === 'I like espresso' &&
+    memoryDisplay(espressoDocs[0])?.title === 'I like espresso'
+);
+check(
+  'memories page hides a saved coffee question',
+  memoryDisplay({
+    source: 'playground',
+    title: 'User prefers coffee?. coffee drink',
+    preview: 'User prefers coffee?. coffee drink',
+    originalText: 'what kind of coffee drink do I like?',
+  }) === null &&
+    memoryDisplay({
+      source: 'playground',
+      title: 'User prefers what kind of coffee drink?. coffee drink',
+      preview: 'User prefers what kind of coffee drink?. coffee drink',
+      originalText: 'I like what kind of coffee drink?',
+    }) === null
+);
+const questionSamples = [
+  'what kind of coffee drink do I like?',
+  'do I like coffee?',
+  'Do I prefer oat milk?',
+  'whats my coffee',
+  'I like what kind of coffee drink?',
+];
+for (const [index, text] of questionSamples.entries()) {
+  const actor = `quser${index}`;
+  const savedQuestion = await rememberTranscript({
+    containerTag: homeTag(actor),
+    source: 'playground',
+    actorId: actor,
+    messages: [{ role: 'user', content: text }],
+  });
+  const questionDocs = listDocuments(homeTag(actor), actor);
+  check(
+    `question is not stored: ${text}`,
+    savedQuestion.skipped === true && questionDocs.length === 0 && heuristicExtract(text).triples.length === 0,
+    JSON.stringify({ skipped: savedQuestion.skipped, reason: savedQuestion.reason, n: questionDocs.length })
+  );
+}
+check('assistant text reads string or parts', assistantText({ choices: [{ message: { content: [{ text: 'Hello' }, { text: ' there' }] } }] }) === 'Hello there');
 check('coffee question finds espresso', [...coffeeHit.matches, ...(toolCoffee.matches || [])].some((hit) => /espresso/i.test(`${hit.text} ${hit.title || ''}`)));
 const follow = await rememberTranscript({
   containerTag: homeTag('followuser'),
@@ -550,6 +641,51 @@ const coffeeRes = {
 };
 await completeChat(coffeeReq as any, coffeeRes as any);
 const coffeeCitations = coffeeBody?.rukmer?.citations || [];
+check('chat response names the model that ran', coffeeBody?.model === 'gemini-4-hydrogen' && shownModel(String(coffeeBody?.model || ''))?.label === 'Gemini 4 Hydrogen');
+const carbonFetch = globalThis.fetch;
+globalThis.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
+  const href = String(url);
+  if (href.includes('generativelanguage.googleapis.com')) {
+    if (href.includes('gemini-4-carbon')) {
+      return new Response(JSON.stringify({ error: { message: 'not found' } }), { status: 404, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'You like black coffee.' }] } }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+  return carbonFetch(url, init);
+}) as typeof fetch;
+let fallbackBody: any = null;
+await completeChat(
+  {
+    body: {
+      model: 'gemini-4-carbon',
+      messages: [{ role: 'user', content: 'What coffee do I like?' }],
+      containerTag: coffeeTag,
+      memoriesRetrieved: 4,
+      matchStrictness: 0.4,
+    },
+    headers: { 'x-rukmer-memory': 'on', 'x-container-tag': coffeeTag },
+    memoryUser: { uid: 'coffeeuser' },
+    params: {},
+  } as any,
+  {
+    status() {
+      return this;
+    },
+    json(payload: any) {
+      fallbackBody = payload;
+      return this;
+    },
+  } as any
+);
+globalThis.fetch = carbonFetch;
+check(
+  'fallback model is the one shown',
+  fallbackBody?.model === 'gemini-4-hydrogen' && shownModel(String(fallbackBody?.model || ''))?.label === 'Gemini 4 Hydrogen',
+  String(fallbackBody?.model || '')
+);
 check(
   'coffee question cites black coffee',
   coffeeCitations.length >= 1 && coffeeCitations.some((hit: { title?: string; text?: string }) => /black coffee/i.test(`${hit.title || ''} ${hit.text || ''}`)),
