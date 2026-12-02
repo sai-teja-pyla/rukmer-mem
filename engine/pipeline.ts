@@ -21,7 +21,7 @@ import { EMBED_MODEL, embedMany, embedQuery, extractGraph, generateText, hasLlm,
 import { deriveFacts, upsertFacts } from './facts.js';
 import { looksLikePdf, textFromPdf, textFromPdfBase64 } from './pdf.js';
 import { describeImage } from './vision.js';
-import { isChatter, isUsefulFact, looksLikeDurableFact, preferenceFromContext, sanitiseGraph } from './quality.js';
+import { isChatter, isQuestion, isUsefulFact, looksLikeDurableFact, preferenceFromContext, sanitiseGraph } from './quality.js';
 import { applyDecay } from './memory.js';
 import { buildMemoryInjection } from './inject.js';
 import { canAccessTag, homeTag, ownsTag, scopeFromTag, uidFromTag } from './tenancy.js';
@@ -878,7 +878,7 @@ export async function commitImportantMemory(input: {
   const raw = String(input.text || '').trim();
   if (!tag) throw new Error('containerTag required');
   if (!raw) return { skipped: true, reason: 'empty', facts: 0, document: null };
-  if (isChatter(raw) && !looksLikeDurableFact(raw)) {
+  if (isQuestion(raw) || (isChatter(raw) && !looksLikeDurableFact(raw))) {
     return { skipped: true, reason: 'not-durable', facts: 0, document: null };
   }
   const quick = sanitiseGraph(heuristicExtract(raw));
@@ -912,11 +912,14 @@ export async function commitImportantMemory(input: {
     if (!autoSave) noteConversation(tag, raw);
     return { saved: true, skipped: false, type: 'raw', facts: 0, document: doc.document, chunks: doc.chunks };
   }
-  const text = triples
+  const lineFor = (t: { subject: string; predicate: string; object: string }) =>
+    `${t.subject} ${String(t.predicate).replace(/_/g, ' ')} ${t.object}.`;
+  const text = triples.map((t) => lineFor(t)).join('\n');
+  const searchText = triples
     .map((t) => {
-      const line = `${t.subject} ${String(t.predicate).replace(/_/g, ' ')} ${t.object}.`;
-      const drink = t.predicate === 'prefers' && /\b(espresso|coffee|latte|cappuccino|tea|mocha|americano|matcha|chai|milk)\b/i.test(t.object);
-      return drink ? `${line} coffee drink` : line;
+      const line = lineFor(t);
+      const drink = t.predicate === 'prefers' && /\b(espresso|coffee|latte|cappuccino|tea|mocha|americano|matcha|chai|milk)\b/i.test(String(t.object));
+      return drink ? `${line} coffee` : line;
     })
     .join('\n');
   const state = getState();
@@ -929,7 +932,7 @@ export async function commitImportantMemory(input: {
   const saved = upsertFacts(
     tag,
     triples,
-    text.slice(0, 240),
+    searchText.slice(0, 240),
     input.actorId
       ? assignGovernance({
           actorId: input.actorId,

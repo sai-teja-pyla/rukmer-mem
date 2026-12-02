@@ -1,3 +1,4 @@
+import { isQuestion } from './memoryText.js';
 import { sanitiseGraph } from './quality.js';
 
 export function geminiKey() {
@@ -207,20 +208,27 @@ TEXT:\n${text.slice(0, 6000)}`,
 
 export function heuristicExtract(text: string) {
   const triples: { subject: string; predicate: string; object: string }[] = [];
+  if (isQuestion(text)) return { entities: [], triples };
   const take = (re: RegExp, predicate: string) => {
     const m = text.match(re);
-    if (m?.[1]) triples.push({ subject: 'User', predicate, object: m[1].trim().slice(0, 140) });
+    const object = String(m?.[1] || '')
+      .trim()
+      .replace(/[?.!]+$/g, '')
+      .trim()
+      .slice(0, 140);
+    if (!object || object.includes('?') || isQuestion(object)) return;
+    triples.push({ subject: 'User', predicate, object });
   };
-  take(/\b(?:I|we)\s+(?:prefer|like|love)\s+([^.,;\n]{2,80})/i, 'prefers');
-  take(/\b(?:I|we)\s+(?:work(?:s)? at|joined|founded)\s+([^.,;\n]{2,80})/i, 'works_at');
-  take(/\b(?:I|we)\s+(?:live|based)\s+(?:in\s+)?([^.,;\n]{2,60})/i, 'lives_in');
-  take(/\bmy name is\s+([^.,;\n]{2,60})/i, 'name');
-  take(/\b(?:I|we)\s+(?:decided|agreed)\s+(?:to|that|on)?\s*([^.,;\n]{4,120})/i, 'decided');
-  take(/\b(?:the plan is|we plan to|I plan to)\s+([^.,;\n]{4,120})/i, 'plans');
-  take(/\b(?:deadline|due|launch(?:es|ing)?(?: date)?)\s*(?:is|:)?\s*([^.,;\n]{2,80})/i, 'deadline');
-  take(/\b(?:must|need to|have to|constraint is)\s+([^.,;\n]{4,120})/i, 'constraint');
-  take(/\b(?:next step is|action item:?)\s+([^.,;\n]{4,120})/i, 'next_step');
-  take(/\b(?:I|we)\s+(?:am|are|'m)\s+building\s+([^.,;\n]{2,80})/i, 'building');
+  take(/\b(?:I|we)\s+(?:prefer|like|love)\s+([^.,;?\n]{2,80})/i, 'prefers');
+  take(/\b(?:I|we)\s+(?:work(?:s)? at|joined|founded)\s+([^.,;?\n]{2,80})/i, 'works_at');
+  take(/\b(?:I|we)\s+(?:live|based)\s+(?:in\s+)?([^.,;?\n]{2,60})/i, 'lives_in');
+  take(/\bmy name is\s+([^.,;?\n]{2,60})/i, 'name');
+  take(/\b(?:I|we)\s+(?:decided|agreed)\s+(?:to|that|on)?\s*([^.,;?\n]{4,120})/i, 'decided');
+  take(/\b(?:the plan is|we plan to|I plan to)\s+([^.,;?\n]{4,120})/i, 'plans');
+  take(/\b(?:deadline|due|launch(?:es|ing)?(?: date)?)\s*(?:is|:)?\s*([^.,;?\n]{2,80})/i, 'deadline');
+  take(/\b(?:must|need to|have to|constraint is)\s+([^.,;?\n]{4,120})/i, 'constraint');
+  take(/\b(?:next step is|action item:?)\s+([^.,;?\n]{4,120})/i, 'next_step');
+  take(/\b(?:I|we)\s+(?:am|are|'m)\s+building\s+([^.,;?\n]{2,80})/i, 'building');
   const names = [...new Set(triples.flatMap((t) => [t.subject, t.object]))];
   return { entities: names.map((name) => ({ name, type: 'topic' })), triples };
 }

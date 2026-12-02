@@ -1,4 +1,7 @@
 import { getState, saveState, type TripleRec } from './core.js';
+import { isQuestion } from './memoryText.js';
+
+export { isQuestion } from './memoryText.js';
 
 const STOP = new Set(
   `the a an and or of to for in on at as is was are were be been being this that these those it its it's i me my we our you your he she they them his her their here there then than so if but not no yes from with without into over under about into off up down out by via per vs welcome untitled conversation assistant user model text json document chunk memory graph container tag preferred pref related note notes untitled hello hi thanks thank okay ok yes no sure please just also really very more most some any all each every`.split(
@@ -113,6 +116,7 @@ export function isUsefulFact(t: { subject?: string; predicate?: string; object?:
   const object = String(t.object || '').trim();
   const predicate = normalizePredicate(String(t.predicate || ''));
   if (!predicate) return false;
+  if (/[?]/.test(object) || isQuestion(object)) return false;
   if (isJunkName(subject) || isJunkName(object)) return false;
   if (subject.toLowerCase() === object.toLowerCase()) return false;
   return true;
@@ -134,7 +138,7 @@ const PREFERENCE_STATEMENT = /\b(?:i|we)\s+(?:like|love|prefer|drink)\b|\b(?:my 
 
 export function looksLikeDurableFact(text: string) {
   const t = text.trim();
-  if (!t) return false;
+  if (!t || isQuestion(t)) return false;
   const explicit = /\b(remember that|please remember|save this|note that|don't forget|do not forget)\b/i.test(t);
   if (isChatter(t) && !explicit) return false;
   if (PREFERENCE_STATEMENT.test(t) || explicit) return true;
@@ -149,7 +153,7 @@ export function looksLikeDurableFact(text: string) {
 /** A one-word answer such as "espresso" after a coffee question becomes a preference statement. */
 export function preferenceFromContext(latest: string, context: string) {
   const answer = String(latest || '').trim();
-  if (!answer || answer.length > 48 || answer.includes('?') || isChatter(answer)) return '';
+  if (!answer || answer.length > 48 || answer.includes('?') || isChatter(answer) || isQuestion(answer)) return '';
   if (looksLikeDurableFact(answer)) return '';
   if (!/\b(coffee|drink|tea|espresso|beverage)\b/i.test(context)) return '';
   return `I like ${answer}`;

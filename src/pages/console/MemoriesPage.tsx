@@ -3,12 +3,14 @@ import { useOutletContext } from 'react-router-dom';
 import { Library, Search } from 'lucide-react';
 import { PageHeader, Panel, EmptyState, PrimaryButton, GhostButton, StatusBadge } from '../../components/console/ui';
 import { engine } from '../../services/engineClient';
+import { memoryDisplay } from '../../../engine/memoryText';
 
 type Doc = {
   id: string;
   title?: string;
   preview?: string;
   text?: string;
+  originalText?: string;
   createdAt?: string;
   source?: string;
   containerTag?: string;
@@ -65,8 +67,13 @@ export default function MemoriesPage() {
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return docs;
-    return docs.filter((doc) => `${doc.title || ''} ${doc.preview || doc.text || ''}`.toLowerCase().includes(q));
+    return docs.flatMap((doc) => {
+      const view = memoryDisplay(doc);
+      if (!view) return [];
+      if (q && !`${view.title} ${view.body} ${doc.source || ''}`.toLowerCase().includes(q)) return [];
+      const same = view.body === view.title;
+      return [{ ...doc, title: view.title, preview: same ? '' : view.body }];
+    });
   }, [docs, query]);
 
   const add = async () => {
@@ -150,8 +157,8 @@ export default function MemoriesPage() {
             {shown.length === 0 ? (
               <EmptyState
                 icon={<Library size={18} />}
-                title={docs.length ? 'No memories match' : 'No memories yet'}
-                body={docs.length ? 'Try a different search.' : 'Add a note, or import a document. It will show up here.'}
+                title={query.trim() && docs.length ? 'No memories match' : 'No memories yet'}
+                body={query.trim() && docs.length ? 'Try a different search.' : 'Add a note, or import a document. It will show up here.'}
               />
             ) : (
               shown.map((doc) => (
@@ -161,7 +168,9 @@ export default function MemoriesPage() {
                       <p className="text-[13.5px] text-zinc-100 break-words [overflow-wrap:anywhere]">{doc.title || 'Untitled memory'}</p>
                       <p className="text-[11px] text-zinc-500">{spaceName}</p>
                       <StatusBadge status={doc.processingStatus} reason={doc.memoryStatusReason} />
-                      <p className="text-[12.5px] text-zinc-400 mt-1 max-h-14 overflow-hidden whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{doc.preview || doc.text || 'No text'}</p>
+                      {doc.preview ? (
+                        <p className="text-[12.5px] text-zinc-400 mt-1 max-h-14 overflow-hidden whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{doc.preview}</p>
+                      ) : null}
                       <p className="text-[11px] text-zinc-500 mt-1">{when(doc.createdAt)}{doc.source ? ` · ${doc.source}` : ''}</p>
                     </div>
                     {pending === doc.id ? (
