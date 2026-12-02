@@ -48,6 +48,12 @@ export function currentModel(id: string) {
   return LEGACY[raw] || raw;
 }
 
+/** Catalog entry for the model id that actually ran, including legacy ids. */
+export function shownModel(id: string) {
+  const resolved = currentModel(id);
+  return MODEL_CATALOG.find((model) => model.id === resolved) || null;
+}
+
 export function geminiTryList(model: string) {
   return [...new Set([currentModel(model), 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-3.5-flash-lite'])];
 }

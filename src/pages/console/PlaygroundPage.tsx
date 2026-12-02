@@ -17,13 +17,14 @@ import {
 
 import { engine } from '../../services/engineClient';
 import { friendlyModelError, isRawKeyError } from '../../services/modelError';
-import { threadTitle, titleAfterSend } from '../../services/threadTitle';
+import { threadTitle } from '../../services/threadTitle';
 import { keyHeaders, loadProviderKeys, pickReadyModel, saveProviderKeys, type ProviderKeys } from '../../services/providerKeys';
 import type { UserProfile } from '../../types';
 import { homeTag as makeHomeTag } from '../../services/tenancy';
 import { spaceLabel, type SpaceRef } from '../../services/spaceLabel';
-import { openPlaygroundSession } from './playgroundSession';
-import { currentModel, MODEL_CATALOG, type ModelChoice } from '../../../engine/models';
+import { appendPlayMessage, assistantText, chatView, createPlaygroundState, emptyPlayThread } from './playgroundSession';
+import { ChatTranscript } from './ChatTranscript';
+import { currentModel, MODEL_CATALOG, shownModel, type ModelChoice } from '../../../engine/models';
 
 type MemoryMode = 'agentic' | 'auto';
 type Retrieval = 'hybrid' | 'semantic' | 'keyword';
@@ -67,7 +68,7 @@ function saveThreads(uid: string, threads: Thread[]) {
 }
 
 function newThread(): Thread {
-  return { id: `chat_${Date.now()}`, title: 'New chat', updatedAt: new Date().toISOString(), messages: [] };
+  return emptyPlayThread() as Thread;
 }
 
 const MODELS: ModelChoice[] = MODEL_CATALOG;
@@ -86,17 +87,6 @@ const DEFAULT_INCLUDE = {
   summaries: false,
   forgotten: false,
 };
-
-function SparkIcon() {
-  return (
-    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden>
-      <path
-        d="M12 2.2l1.55 6.4 6.45.15-5.15 4.05 1.85 6.3L12 15.9 7.3 19.1l1.85-6.3L4 8.75l6.45-.15L12 2.2z"
-        fill="#3b82f6"
-      />
-    </svg>
-  );
-}
 
 function Toggle({ on, onClick }: { on: boolean; onClick: () => void }) {
   return (
@@ -141,51 +131,6 @@ function Stepper({
       >
         +
       </button>
-    </div>
-  );
-}
-
-function MessageBody({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
-  const long = text.length > 480;
-  const shown = long && !open ? `${text.slice(0, 480)}…` : text;
-  return (
-    <>
-      <div className="[overflow-wrap:anywhere] break-words">{shown}</div>
-      {long ? (
-        <button type="button" onClick={() => setOpen((v) => !v)} className="mt-1 text-[12px] text-[#93c5fd] hover:underline">
-          {open ? 'Show less' : 'Show more'}
-        </button>
-      ) : null}
-    </>
-  );
-}
-
-function MemoriesUsed({ citations }: { citations?: Citation[] }) {
-  const [open, setOpen] = useState(false);
-  const rows = citations || [];
-  return (
-    <div className="mt-2 border-t border-white/[0.06] pt-1.5">
-      <button type="button" onClick={() => setOpen((v) => !v)} className="text-[12px] text-zinc-400 hover:text-zinc-200">
-        Memories used ({rows.length})
-      </button>
-      {open ? (
-        rows.length ? (
-          <div className="mt-2 space-y-2">
-            {rows.map((row) => (
-              <div key={row.id} className="text-[12px] text-zinc-400">
-                <p className="[overflow-wrap:anywhere] break-words text-zinc-300">{row.text}</p>
-                <p className="mt-0.5 text-[11px] text-zinc-500">
-                  {row.source || 'memory'}
-                  {typeof row.score === 'number' ? ` · ${row.score}` : ''}
-                </p>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="mt-1 text-[12px] text-zinc-500">No memories were injected.</p>
-        )
-      ) : null}
     </div>
   );
 }
@@ -249,11 +194,9 @@ export default function PlaygroundPage() {
   const stickRef = useRef(true);
   const modelMenuRef = useRef<HTMLDivElement>(null);
   const [modelBox, setModelBox] = useState<{ left: number; width: number; maxHeight: number; top?: number; bottom?: number } | null>(null);
-  const [threads, setThreads] = useState<Thread[]>(() => {
-    const opened = openPlaygroundSession(loadThreads(user.uid), new URLSearchParams(window.location.search).get('thread') || '');
-    return [opened.active as Thread, ...opened.history.filter((item) => item.id !== opened.active.id) as Thread[]];
-  });
-  const [threadId, setThreadId] = useState(() => openPlaygroundSession(loadThreads(user.uid), new URLSearchParams(window.location.search).get('thread') || '').active.id);
+  const [boot] = useState(() => createPlaygroundState(loadThreads(user.uid), new URLSearchParams(window.location.search).get('thread') || ''));
+  const [threads, setThreads] = useState<Thread[]>(() => boot.threads as Thread[]);
+  const [threadId, setThreadId] = useState(boot.threadId);
   const [saveNote, setSaveNote] = useState('');
   const [spaceHint, setSpaceHint] = useState<{ spaceLabel?: string; spaceKind?: string; requiresConfirmation?: boolean } | null>(null);
   const [hits, setHits] = useState<any[]>([]);
@@ -263,7 +206,9 @@ export default function PlaygroundPage() {
   const [renameHint, setRenameHint] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const thread = threads.find((t) => t.id === threadId) || threads[0];
-  const messages = thread?.messages || [];
+  const transcript = chatView(threads, threadId);
+  const messages = transcript.messages as ChatMsg[];
+  const modelLabel = shownModel(model.id)?.label || model.label;
 
   const persistThreads = (next: Thread[], id = threadId) => {
     setThreads(next);
@@ -507,29 +452,31 @@ export default function PlaygroundPage() {
       return;
     }
     setSendHint('');
-    const withUser = threads.map((t) =>
-      t.id === threadId
-        ? {
-            ...t,
-            title: titleAfterSend(t, value),
-            updatedAt: new Date().toISOString(),
-            messages: [...t.messages, { role: 'user' as const, text: value }],
-          }
-        : t
-    );
+    let activeId = threadId;
+    let withUser = threads;
     const failThread = (message: string) => {
-      persistThreads(
-        withUser.map((t) =>
-          t.id === threadId
-            ? { ...t, messages: [...t.messages, { role: 'assistant' as const, text: friendlyModelError(message), error: true }] }
-            : t
-        )
-      );
+      const failed = appendPlayMessage(withUser, activeId, {
+        role: 'assistant',
+        text: friendlyModelError(message),
+        error: true,
+      });
+      activeId = failed.threadId;
+      withUser = failed.threads as Thread[];
+      persistThreads(withUser, activeId);
     };
     setBusy(true);
     setSubmitted(value);
-    if (mode === 'chat') persistThreads(withUser);
+    if (mode === 'chat') {
+      const seeded = appendPlayMessage(threads, threadId, { role: 'user', text: value });
+      activeId = seeded.threadId;
+      withUser = seeded.threads as Thread[];
+      persistThreads(withUser, activeId);
+    }
     setInput('');
+    const prior = (withUser.find((item) => item.id === activeId)?.messages || messages)
+      .filter((item) => !item.error)
+      .map((item) => ({ role: item.role, content: item.text }));
+    const threadMessages = mode === 'chat' ? prior : [...prior, { role: 'user' as const, content: value }];
     const body = {
       query: value,
       prompt: value,
@@ -544,7 +491,7 @@ export default function PlaygroundPage() {
       include,
       remember: true,
       source: 'playground',
-      history: [...messages, { role: 'user' as const, text: value }].filter((m) => !m.error).map((m) => ({ role: m.role, content: m.text })),
+      history: threadMessages,
     };
     try {
       if (mode === 'search') {
@@ -568,16 +515,10 @@ export default function PlaygroundPage() {
         });
         setSearchNote('');
       } else {
-        const history = [...messages, { role: 'user' as const, text: value }]
-          .filter((m) => !m.error)
-          .map((m) => ({
-            role: m.role,
-            content: m.text,
-          }));
         const out = await engine.complete(
           {
             model: model.id,
-            messages: history,
+            messages: threadMessages,
             containerTag: tag || mine,
             scope: memoryScope,
             source: 'playground',
@@ -597,12 +538,11 @@ export default function PlaygroundPage() {
             'x-rukmer-scope': memoryScope,
           }
         );
-        const content = String(out.choices?.[0]?.message?.content || '').trim();
         const rawError = [out.error, out.message]
           .map((item) => (typeof item === 'string' ? item : item?.message || item?.error || ''))
           .map((item: string) => String(item || '').trim())
           .find(Boolean);
-        const answerText = String(out.answer || content || '').trim();
+        const answerText = assistantText(out);
         if (rawError && (!answerText || answerText === rawError || isRawKeyError(answerText))) {
           failThread(rawError);
           return;
@@ -612,23 +552,18 @@ export default function PlaygroundPage() {
           return;
         }
         if (!answerText) throw new Error('The model did not reply.');
-        const answer = answerText;
+        const used = shownModel(String(out.model || ''));
+        if (used) {
+          localStorage.setItem('rukmer.playground.model', used.id);
+          setModel(used);
+        }
         const citations = (out.rukmer?.citations || []) as Citation[];
         const saved = out.rukmer?.memorySave;
         setSaveNote(saved?.saved ? `Saved to ${saved.spaceLabel || 'Personal'} memory` : saved?.skipped ? `Not saved: ${saved.reason || 'not a durable fact'}` : '');
         setSpaceHint(out.rukmer?.otherSpaceHint || null);
         setHits([]);
-        persistThreads(
-          withUser.map((t) =>
-            t.id === threadId
-              ? {
-                  ...t,
-                  updatedAt: new Date().toISOString(),
-                  messages: [...t.messages, { role: 'assistant', text: typeof answer === 'string' ? answer : JSON.stringify(answer), citations }],
-                }
-              : t
-          )
-        );
+        const replied = appendPlayMessage(withUser, activeId, { role: 'assistant', text: answerText, citations });
+        persistThreads(replied.threads as Thread[], replied.threadId);
       }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'The model did not reply.';
@@ -697,7 +632,7 @@ export default function PlaygroundPage() {
               <details className="text-[13px] text-zinc-300">
                 <summary className="cursor-pointer">Chat history</summary>
                 <div className="mt-1 max-h-40 overflow-auto">
-                  {threads.filter((item) => item.messages.some((message) => message.text.trim())).map((item) => (
+                  {transcript.history.map((item) => (
                     <button key={item.id} type="button" className="block w-full text-left px-2 py-1 rounded hover:bg-white/[0.05] break-words" onClick={() => setThreadId(item.id)}>
                       {item.title}
                     </button>
@@ -840,42 +775,11 @@ export default function PlaygroundPage() {
                 )}
                 {busy ? <p className="text-[13.5px] text-zinc-300">Searching…</p> : null}
               </div>
-            ) : messages.length === 0 ? (
-              <div className="flex-1 flex flex-col items-center justify-center text-center py-8">
-                <div className="h-11 w-11 rounded-xl bg-[#1d4ed8]/20 border border-[#3b82f6]/30 flex items-center justify-center mb-4">
-                  <SparkIcon />
-                </div>
-                <p className="text-[16px] font-medium text-zinc-100">See what Rukmer can do</p>
-              </div>
             ) : (
-              <div className="py-4 space-y-4">
-                {messages.map((m, i) => (
-                  <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                    <div
-                      role={m.error ? 'alert' : undefined}
-                      className={`max-w-[92%] sm:max-w-[80%] min-w-0 rounded-xl px-3.5 py-2 text-[13.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] break-words ${
-                        m.error
-                          ? 'bg-red-500/10 border border-red-400/30 text-red-100'
-                          : m.role === 'user'
-                            ? 'bg-[#1d4ed8] text-white'
-                            : 'bg-white/[0.04] border border-white/[0.06] text-zinc-100'
-                      }`}
-                    >
-                      {m.error ? <p className="text-[11px] tracking-wide text-red-300/80 mb-1">Error</p> : null}
-                      <MessageBody text={m.text} />
-                      {m.role === 'assistant' && !m.error ? <MemoriesUsed citations={m.citations} /> : null}
-                    </div>
-                  </div>
-                ))}
-                {busy ? (
-                  <div className="flex justify-start">
-                    <div className="rounded-xl px-3.5 py-2 text-[13.5px] text-zinc-400 bg-white/[0.04] border border-white/[0.06]">
-                      Waiting for a reply…
-                    </div>
-                  </div>
-                ) : null}
-                {hits.length > 0 && (
-                  <div className="space-y-2 pt-2">
+              <>
+                <ChatTranscript messages={messages} busy={busy} />
+                {hits.length > 0 && messages.length > 0 ? (
+                  <div className="space-y-2 pb-4">
                     {hits.map((h) => (
                       <div key={h.id} className="rounded-lg border border-white/[0.07] bg-black/20 p-3">
                         <div className="flex items-center justify-between text-[11px] text-zinc-500 mb-1">
@@ -886,8 +790,8 @@ export default function PlaygroundPage() {
                       </div>
                     ))}
                   </div>
-                )}
-              </div>
+                ) : null}
+              </>
             )}
           </div>
 
@@ -959,9 +863,9 @@ export default function PlaygroundPage() {
                     className="max-w-full min-w-0 h-7 px-2 rounded-md text-[12.5px] text-zinc-200 hover:bg-white/[0.04] inline-flex items-center gap-1 disabled:opacity-60"
                     aria-expanded={modelOpen}
                     aria-haspopup="listbox"
-                    title={mode === 'search' ? 'Search does not use a model' : model.label}
+                    title={mode === 'search' ? 'Search does not use a model' : modelLabel}
                   >
-                    <span className="truncate">{mode === 'search' ? 'Model unused' : model.label}</span>
+                    <span className="truncate">{mode === 'search' ? 'Model unused' : modelLabel}</span>
                     <ChevronDown size={12} className="shrink-0 text-zinc-500" />
                   </button>
                   {modelOpen && modelBox && (
