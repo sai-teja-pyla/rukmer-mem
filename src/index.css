@@ -164,9 +164,9 @@ body {
   color: #18181b;
 }
 
-/* Memory graph follows the console appearance, not a separate navy palette. */
+/* Memory graph canvas paints the same background. Panels stay on the console theme. */
 .memory-graph {
-  --graph-bg: #0f0f11;
+  --graph-bg: #08090d;
   --graph-grid: rgba(255, 255, 255, 0.06);
   --graph-panel: #141416;
   --graph-border: rgba(255, 255, 255, 0.1);
@@ -220,6 +220,17 @@ body {
 .memory-graph .graph-muted { color: var(--graph-muted); }
 .memory-graph .graph-faint { color: var(--graph-faint); }
 .memory-graph .graph-hover:hover { background: var(--graph-hover); }
+.memory-graph .graph-search {
+  background: transparent;
+  color: var(--graph-text);
+  outline: none;
+}
+.memory-graph .graph-search::placeholder { color: var(--graph-faint); }
+.memory-graph .graph-toggle[aria-pressed='true'] {
+  background: var(--graph-panel);
+  color: var(--graph-text);
+  box-shadow: 0 0 0 1px var(--graph-border);
+}
 
 .term-cursor {
   display: inline-block;
