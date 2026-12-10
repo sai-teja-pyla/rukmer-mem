@@ -8,7 +8,24 @@ export type PlayMessage = {
   citations?: { id: string; text: string; title?: string; source?: string; score?: number }[];
 };
 
-export type PlayThread = { id: string; title: string; updatedAt: string; messages: PlayMessage[] };
+export type PlayThread = { id: string; title: string; updatedAt: string; spaceName?: string; messages: PlayMessage[] };
+
+export type PlayScope = 'all' | 'private' | 'team';
+
+export function storedMemoryScope(value: string | null | undefined): PlayScope {
+  return value === 'team' || value === 'all' ? value : 'private';
+}
+
+/** Composer and history must name the selected space, not the personal tag left behind. */
+export function composerSpaceName(scope: PlayScope, tag = '', tagLabel = '') {
+  if (scope === 'all') return 'all spaces';
+  const shared = scope === 'team' || tag.startsWith('tm_') || tag.startsWith('org_');
+  if (shared) {
+    if (tagLabel && tagLabel !== 'Personal' && tagLabel !== 'Team' && tagLabel !== tag) return tagLabel;
+    return 'Organization';
+  }
+  return tagLabel || 'Personal';
+}
 
 export function emptyPlayThread(): PlayThread {
   return { id: `chat_${Date.now()}`, title: 'New chat', updatedAt: new Date().toISOString(), messages: [] };

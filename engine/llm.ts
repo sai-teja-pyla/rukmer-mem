@@ -220,6 +220,9 @@ export function heuristicExtract(text: string) {
     triples.push({ subject: 'User', predicate, object });
   };
   take(/\b(?:I|we)\s+(?:prefer|like|love)\s+([^.,;?\n]{2,80})/i, 'prefers');
+  take(/\b(?:my|our)\s+(?:usual|regular|go-to)\s+(?:drink|coffee|tea|order)\s+is\s+(?:a\s+|an\s+)?([^.,;?\n]{2,80})/i, 'prefers');
+  take(/\bswitched\s+(?:from\s+[^.,;?\n]{2,40}\s+)?to\s+(?:a\s+|an\s+)?([^.,;?\n]{2,80})/i, 'prefers');
+  take(/\b(?:I|we)\s+(?:now\s+)?(?:prefer|like|drink|use)\s+(?:a\s+|an\s+)?([^.,;?\n]{2,80})/i, 'prefers');
   take(/\b(?:I|we)\s+(?:work(?:s)? at|joined|founded)\s+([^.,;?\n]{2,80})/i, 'works_at');
   take(/\b(?:I|we)\s+(?:live|based)\s+(?:in\s+)?([^.,;?\n]{2,60})/i, 'lives_in');
   take(/\bmy name is\s+([^.,;?\n]{2,60})/i, 'name');

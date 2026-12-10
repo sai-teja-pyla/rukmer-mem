@@ -22,7 +22,7 @@ import { keyHeaders, loadProviderKeys, pickReadyModel, saveProviderKeys, type Pr
 import type { UserProfile } from '../../types';
 import { homeTag as makeHomeTag } from '../../services/tenancy';
 import { spaceLabel, type SpaceRef } from '../../services/spaceLabel';
-import { appendPlayMessage, assistantText, chatView, createPlaygroundState, emptyPlayThread } from './playgroundSession';
+import { appendPlayMessage, assistantText, chatView, composerSpaceName, createPlaygroundState, emptyPlayThread } from './playgroundSession';
 import { ChatTranscript } from './ChatTranscript';
 import { currentModel, MODEL_CATALOG, shownModel, type ModelChoice } from '../../../engine/models';
 
@@ -31,7 +31,7 @@ type Retrieval = 'hybrid' | 'semantic' | 'keyword';
 type RequestTab = 'prompt' | 'curl' | 'ts' | 'py';
 type Citation = { id: string; text: string; title?: string; source?: string; score?: number };
 type ChatMsg = { role: 'user' | 'assistant'; text: string; citations?: Citation[]; error?: boolean };
-type Thread = { id: string; title: string; updatedAt: string; messages: ChatMsg[] };
+type Thread = { id: string; title: string; updatedAt: string; spaceName?: string; messages: ChatMsg[] };
 
 function threadStore(uid: string) {
   return `rukmer.playground.${uid}`;
@@ -56,7 +56,7 @@ function loadThreads(uid: string): Thread[] {
             return [{ role, text: rawKey ? friendlyModelError(text) : text, ...(error ? { error: true } : {}), ...(citations ? { citations } : {}) }];
           })
         : [];
-      return [{ id, title: String(row.title || 'New chat'), updatedAt: String(row.updatedAt || new Date().toISOString()), messages }];
+      return [{ id, title: String(row.title || 'New chat'), updatedAt: String(row.updatedAt || new Date().toISOString()), spaceName: typeof row.spaceName === 'string' ? row.spaceName : undefined, messages }];
     });
   } catch {
     return [];
@@ -329,16 +329,13 @@ export default function PlaygroundPage() {
   }, [serverProviders, keys]);
 
   useEffect(() => {
-    if (mine) {
-      setTag(mine);
-      setTagOptions((prev) => [...new Set([mine, ...prev])]);
-    }
+    if (mine) setTagOptions((prev) => [...new Set([mine, ...prev])]);
     engine
       .tags()
       .then((d) => {
-        const tags = [...new Set([mine, ...(d.tags || []).map((t: any) => t.tag)].filter(Boolean))];
+        const tags = [...new Set([mine, ...(d.tags || []).map((t: { tag?: string }) => t.tag)].filter(Boolean))] as string[];
         setTagOptions(tags);
-        setTag((cur) => (tags.includes(cur) ? cur : mine));
+        setTag((cur) => (tags.includes(cur) ? cur : mine || cur));
       })
       .catch(() => {});
     let cancelled = false;
@@ -367,7 +364,20 @@ export default function PlaygroundPage() {
     return () => {
       cancelled = true;
     };
-  }, [providerTry]);
+  }, [providerTry, mine]);
+
+  useEffect(() => {
+    if (memoryScope === 'team') {
+      setTag((cur) => {
+        if (cur.startsWith('tm_') || cur.startsWith('org_')) return cur;
+        return tagOptions.find((item) => item.startsWith('tm_') || item.startsWith('org_')) || cur;
+      });
+      return;
+    }
+    if (memoryScope === 'private' && mine) {
+      setTag((cur) => (cur.startsWith('tm_') || cur.startsWith('org_') ? mine : cur));
+    }
+  }, [memoryScope, tagOptions, mine]);
 
   const payload = useMemo(
     () => ({
@@ -466,10 +476,11 @@ export default function PlaygroundPage() {
     };
     setBusy(true);
     setSubmitted(value);
+    const activeName = composerSpaceName(memoryScope, tag, spaceLabel(tag, { homeTag: mine, teams }).label);
     if (mode === 'chat') {
       const seeded = appendPlayMessage(threads, threadId, { role: 'user', text: value });
       activeId = seeded.threadId;
-      withUser = seeded.threads as Thread[];
+      withUser = (seeded.threads as Thread[]).map((item) => (item.id === activeId ? { ...item, spaceName: item.spaceName || activeName } : item));
       persistThreads(withUser, activeId);
     }
     setInput('');
@@ -630,11 +641,12 @@ export default function PlaygroundPage() {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <details className="text-[13px] text-zinc-300">
-                <summary className="cursor-pointer">Chat history</summary>
+                <summary className="cursor-pointer">Chat history · {composerSpaceName(memoryScope, tag, spaceLabel(tag, { homeTag: mine, teams }).label)}</summary>
                 <div className="mt-1 max-h-40 overflow-auto">
                   {transcript.history.map((item) => (
                     <button key={item.id} type="button" className="block w-full text-left px-2 py-1 rounded hover:bg-white/[0.05] break-words" onClick={() => setThreadId(item.id)}>
                       {item.title}
+                      {item.spaceName ? ` · ${item.spaceName}` : ''}
                     </button>
                   ))}
                 </div>
@@ -652,7 +664,7 @@ export default function PlaygroundPage() {
               >
                 {threads.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.title}
+                    {t.title}{t.spaceName ? ` · ${t.spaceName}` : ''}
                   </option>
                 ))}
               </select>
@@ -830,7 +842,7 @@ export default function PlaygroundPage() {
                     ? 'Pick a container tag below to start'
                     : 'Enter a query, then pick a container tag'
                   : mode === 'chat'
-                    ? `Ask anything — memory from ${spaceLabel(tag, { homeTag: mine, teams }).label} is used`
+                    ? `Ask anything — memory from ${composerSpaceName(memoryScope, tag, spaceLabel(tag, { homeTag: mine, teams }).label)} is used`
                     : 'Search your memories'}
               </div>
               <textarea
@@ -972,7 +984,7 @@ export default function PlaygroundPage() {
                   onChange={(e) => {
                     const next = e.target.value;
                     setTag(next);
-                    setMemoryScope?.(next.startsWith('tm_') ? 'team' : 'private');
+                    setMemoryScope?.(next.startsWith('tm_') || next.startsWith('org_') ? 'team' : 'private');
                   }}
                   className="bg-transparent outline-none pr-1"
                 >

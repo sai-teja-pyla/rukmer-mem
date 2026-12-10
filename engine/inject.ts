@@ -83,6 +83,7 @@ export async function buildMemoryInjection(query: string, containerTag: string, 
     'A MEMORY block of (none) means nothing relevant was retrieved in the active space for this question. It does not mean saving is disabled and it does not mean memory is empty.',
     'Never say you lack a write tool, that plain text cannot be saved, or that the user must ask another assistant, an MCP client, or the dashboard to save a fact they just stated here.',
     'Do not invent a save confirmation. If a save status is provided, use it. Otherwise say you will try to store it and they can confirm on Memories.',
+    'When retrieved memories disagree, use the newest one and ignore the older value.',
   ].join(' ');
   if (!needsMemory(asked)) {
     const injection = memoryBlock('', '');
@@ -132,6 +133,7 @@ export async function buildMemoryInjection(query: string, containerTag: string, 
     source: 'profile',
     docId: bucketFor(fact.predicate),
     vectorScore: 0,
+    createdAt: fact.recordedAt || fact.updatedAt || fact.validFrom,
   }));
   const chosen = selectMemories(asked, [...retrieved.matches, ...profileHits], { strictness, topK: cap, aboutUser });
   retrieved.matches = chosen.map((hit) => {

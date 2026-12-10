@@ -25,7 +25,7 @@ import { isChatter, isQuestion, isUsefulFact, looksLikeDurableFact, preferenceFr
 import { applyDecay } from './memory.js';
 import { buildMemoryInjection } from './inject.js';
 import { canAccessTag, homeTag, ownsTag, scopeFromTag, uidFromTag } from './tenancy.js';
-import { readTagsFor, readableSpaces, type ReadableSpace } from './spaces.js';
+import { readTagsFor, readableSpaces, resolveWriteTag, type ReadableSpace } from './spaces.js';
 import { checkUpload, sanitizeName, sanitizePlain } from './security.js';
 import { ensureIndex, rankTagged, relatedForMatches, tagCount, vectorDim, type MetaFilter, type Retrieval } from './search-index.js';
 import { memoryTextKey, needsMemory, selectMemories } from './relevance.js';
@@ -855,7 +855,8 @@ async function otherSpaceHint(query: string, opts: SearchOpts): Promise<OtherSpa
   const space = spaces.find((row) => row.tag === hit.containerTag);
   if (!space) return undefined;
   const active = (opts.containerTags?.length ? opts.containerTags : [opts.containerTag]).filter(Boolean) as string[];
-  const activeIsTeam = active.some((tag) => tag.startsWith('tm_'));
+  const activeIsTeam = active.some((tag) => tag.startsWith('tm_') || tag.startsWith('org_'));
+  if (activeIsTeam && space.kind !== 'team' && space.kind !== 'org') return undefined;
   return spaceHint(space, activeIsTeam);
 }
 
@@ -872,9 +873,17 @@ export async function commitImportantMemory(input: {
   teamId?: string;
   metadata?: Record<string, string>;
 }) {
-  const scope = input.scope === 'team' || input.visibility === 'team' ? 'team' : 'private';
-  const team = scope === 'team' && input.actorId ? pickTeam(input.actorId, input.teamId) : undefined;
-  const tag = team ? teamContainer(team.id) : input.containerTag;
+  const askedShared = input.scope === 'team' || input.scope === 'org' || input.visibility === 'team' || input.visibility === 'org';
+  let tag = String(input.containerTag || '').trim();
+  let teamId = input.teamId;
+  if (askedShared && input.actorId) {
+    const dest = resolveWriteTag(input.actorId, 'team', tag);
+    if (!dest.tag) return { skipped: true, reason: 'no-organization', facts: 0, document: null };
+    tag = dest.tag;
+    teamId = dest.teamId || teamId;
+  }
+  const shared = askedShared || tag.startsWith('tm_') || tag.startsWith('org_');
+  const governedTeam = teamId || (tag.startsWith('tm_') ? tag.slice(3) : undefined);
   const raw = String(input.text || '').trim();
   if (!tag) throw new Error('containerTag required');
   if (!raw) return { skipped: true, reason: 'empty', facts: 0, document: null };
@@ -903,10 +912,10 @@ export async function commitImportantMemory(input: {
       task: 'memory',
       extract: false,
       actorId: input.actorId,
-      visibility: scope === 'team' ? 'team' : input.visibility,
-      teamId: team?.id,
-      memoryKind: scope === 'team' || input.source === 'tool' ? (scope === 'team' ? 'decision' : 'fact') : 'context',
-      durable: scope === 'team' || input.source === 'tool',
+      visibility: shared ? (tag.startsWith('org_') ? 'org' : 'team') : input.visibility,
+      teamId: governedTeam,
+      memoryKind: shared || input.source === 'tool' ? (shared ? 'decision' : 'fact') : 'context',
+      durable: shared || input.source === 'tool',
       metadata: input.metadata,
     });
     if (!autoSave) noteConversation(tag, raw);
@@ -918,7 +927,7 @@ export async function commitImportantMemory(input: {
   const searchText = triples
     .map((t) => {
       const line = lineFor(t);
-      const drink = t.predicate === 'prefers' && /\b(espresso|coffee|latte|cappuccino|tea|mocha|americano|matcha|chai|milk)\b/i.test(String(t.object));
+      const drink = t.predicate === 'prefers' && /\b(espresso|coffee|latte|cortado|cappuccino|tea|mocha|americano|matcha|chai|milk)\b/i.test(String(t.object));
       return drink ? `${line} coffee` : line;
     })
     .join('\n');
@@ -937,10 +946,10 @@ export async function commitImportantMemory(input: {
       ? assignGovernance({
           actorId: input.actorId,
           containerTag: tag,
-          visibility: scope === 'team' ? 'team' : input.visibility,
-          teamId: team?.id,
+          visibility: shared ? (tag.startsWith('org_') ? 'org' : 'team') : input.visibility,
+          teamId: governedTeam,
           memoryKind: 'fact',
-          durable: scope === 'team' || input.source === 'tool',
+          durable: shared || input.source === 'tool',
         })
       : undefined,
     raw
@@ -959,10 +968,10 @@ export async function commitImportantMemory(input: {
     task: 'memory',
     extract: false,
     actorId: input.actorId,
-    visibility: scope === 'team' ? 'team' : input.visibility,
-    teamId: team?.id,
+    visibility: shared ? (tag.startsWith('org_') ? 'org' : 'team') : input.visibility,
+    teamId: governedTeam,
     memoryKind: 'fact',
-    durable: scope === 'team' || input.source === 'tool',
+    durable: shared || input.source === 'tool',
     metadata: input.metadata,
   });
   noteConversation(tag, raw);
@@ -1010,6 +1019,7 @@ export async function rememberTranscript(input: {
   messages: { role?: string; content?: string; text?: string }[];
   actorId?: string;
   visibility?: string;
+  scope?: string;
   teamId?: string;
 }) {
   const tag = input.containerTag;
@@ -1035,9 +1045,9 @@ export async function rememberTranscript(input: {
     title: input.title,
     text: userText.slice(0, 4000),
     actorId: input.actorId,
-    visibility: input.visibility,
+    visibility: input.scope === 'team' || input.scope === 'org' ? input.scope : input.visibility,
     teamId: input.teamId,
-    scope: input.visibility === 'team' ? 'team' : undefined,
+    scope: input.scope === 'team' || input.scope === 'org' ? input.scope : input.visibility === 'team' ? 'team' : undefined,
     metadata: { extractedFrom: 'user' },
   });
 }

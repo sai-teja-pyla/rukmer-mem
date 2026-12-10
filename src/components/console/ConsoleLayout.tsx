@@ -139,7 +139,23 @@ export default function ConsoleLayout({ user, restoring = false }: ConsoleLayout
   const navigate = useNavigate();
   const location = useLocation();
   const [query, setQuery] = useState('');
-  const [memoryScope, setMemoryScope] = useState<MemoryScope>('private');
+  const [memoryScope, setMemoryScopeState] = useState<MemoryScope>(() => {
+    try {
+      const saved = localStorage.getItem('rukmer.memoryScope');
+      if (saved === 'team' || saved === 'all' || saved === 'private') return saved;
+    } catch {
+      /* ignore */
+    }
+    return 'private';
+  });
+  const setMemoryScope = (scope: MemoryScope) => {
+    try {
+      localStorage.setItem('rukmer.memoryScope', scope);
+    } catch {
+      /* ignore */
+    }
+    setMemoryScopeState(scope);
+  };
   const [toast, setToast] = useState('');
   const [inbox, setInbox] = useState<{ id: string; teamName: string }[]>([]);
   const [memories, setMemories] = useState<MemoryHit[]>([]);

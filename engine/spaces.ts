@@ -73,3 +73,32 @@ export function readTagsFor(
   const priv = owned.length ? owned : spaceTagsFor(actor, 'private');
   return [...new Set([...priv, ...teams, ...orgs])];
 }
+
+/**
+ * Where a save in the selected scope is stored.
+ * Organization scope never falls back to the personal home tag.
+ */
+export function resolveWriteTag(actor: string, scope: string, requested?: string) {
+  const spaces = readableSpaces(actor);
+  const asked = String(requested || '').trim();
+  const shared = scope === 'team' || scope === 'org';
+  if (!shared) {
+    const privateHit = asked && spaces.some((space) => space.tag === asked && space.kind === 'private');
+    return { tag: privateHit || ownsTag(actor, asked) ? asked : homeTag(actor), teamId: undefined as string | undefined, kind: 'private' as const };
+  }
+  const allowed = spaces.filter((space) => space.kind === 'team' || space.kind === 'org');
+  const chosen = allowed.find((space) => space.tag === asked) || allowed.find((space) => space.kind === 'team') || allowed[0];
+  if (!chosen) return { tag: '', teamId: undefined as string | undefined, kind: 'team' as const };
+  return {
+    tag: chosen.tag,
+    teamId: chosen.teamId,
+    kind: chosen.kind === 'org' ? ('org' as const) : ('team' as const),
+  };
+}
+
+/** Label shown after a save. Shared spaces are Organization, never Personal. */
+export function spaceSaveLabel(actor: string, tag: string) {
+  const space = readableSpaces(actor).find((row) => row.tag === tag);
+  if (!space || space.kind === 'private' || !tag) return 'Personal';
+  return 'Organization';
+}
