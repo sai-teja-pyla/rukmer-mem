@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { drawScene, edgeGeometry, type SceneEdge, type SceneNode } from './drawScene'
 import { adjacency } from './focus'
 import { defaultSpaceName, graphTheme, nodeColor, type GraphThemeName } from './palette'
@@ -20,6 +20,8 @@ type Props = {
   resolveSpace?: (tag: string) => string
   lockedPositions?: Record<string, { x: number; y: number }>
   initialCamera?: Camera
+  /** Phones float a chip over the graph instead of docking a left toolbar. */
+  overlay?: boolean
   frame?: { width: number; height: number }
   className?: string
   ariaLabel?: string
@@ -75,6 +77,7 @@ export function GraphCanvas({
   resolveSpace,
   lockedPositions,
   initialCamera,
+  overlay = false,
   frame,
   className = '',
   ariaLabel = 'Memory graph',
@@ -103,6 +106,10 @@ export function GraphCanvas({
   const driverRef = useRef<Driver | null>(null)
   const drawRef = useRef<() => void>(() => {})
   const rafRef = useRef(0)
+  const ctxRef = useRef<CanvasRenderingContext2D | null>(null)
+  const bufferRef = useRef({ w: 0, h: 0 })
+  const pinFrame = useRef(0)
+  const requestDrawRef = useRef<() => void>(() => {})
   const poseGen = useRef(0)
   const indexGen = useRef(-1)
   const indexRef = useRef(new PointIndex())
@@ -123,6 +130,13 @@ export function GraphCanvas({
   const width = frame?.width ?? size.width
   const height = frame?.height ?? size.height
   sizeRef.current = { width, height }
+  const overlayRef = useRef(overlay)
+  overlayRef.current = overlay
+
+  const paddingFor = () => {
+    const view = sizeRef.current
+    return viewPadding(view.width, view.height, overlayRef.current || view.width < 768)
+  }
 
   const nameOf = resolveSpace || defaultSpaceName
   const byId = useMemo(() => new Map(model.nodes.map((node) => [node.id, node])), [model])
@@ -136,6 +150,7 @@ export function GraphCanvas({
       drawRef.current()
     })
   }
+  requestDrawRef.current = requestDraw
 
   const placePopover = () => {
     const el = popRef.current
@@ -154,10 +169,16 @@ export function GraphCanvas({
       { left: screen.x - boxW - 18, top: screen.y - boxH - 14 },
       { left: screen.x - boxW - 18, top: screen.y + 18 },
     ]
-    const blocks = [
-      { x: 0, y: 0, w: Math.min(330, view.width * 0.42), h: 250 },
-      { x: 0, y: Math.max(0, view.height - 230), w: 270, h: 230 },
-    ]
+    const compact = view.width < 768 || overlayRef.current
+    const blocks = compact
+      ? [
+          { x: 0, y: 0, w: Math.min(240, view.width * 0.72), h: 72 },
+          { x: 0, y: Math.max(0, view.height - 72), w: 132, h: 72 },
+        ]
+      : [
+          { x: 0, y: 0, w: Math.min(300, view.width * 0.34), h: 220 },
+          { x: 0, y: Math.max(0, view.height - 64), w: 160, h: 64 },
+        ]
     const hits = (left: number, top: number) =>
       blocks.some((block) => left < block.x + block.w && left + boxW > block.x && top < block.y + block.h && top + boxH > block.y)
     let placed = candidates[0]
@@ -177,11 +198,26 @@ export function GraphCanvas({
     const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2)
     const w = Math.max(1, view.width)
     const h = Math.max(1, view.height)
-    canvas.width = Math.floor(w * dpr)
-    canvas.height = Math.floor(h * dpr)
-    canvas.style.width = `${w}px`
-    canvas.style.height = `${h}px`
-    const ctx = canvas.getContext('2d')
+    // Resizing the bitmap every frame allocates a full-screen buffer and, on iOS
+    // Safari, detaches the touch target so later touches never arrive.
+    const bw = Math.max(1, Math.floor(w * dpr))
+    const bh = Math.max(1, Math.floor(h * dpr))
+    const buf = bufferRef.current
+    if (buf.w !== bw || buf.h !== bh) {
+      canvas.width = bw
+      canvas.height = bh
+      buf.w = bw
+      buf.h = bh
+      ctxRef.current = null
+    }
+    if (canvas.style.width !== `${w}px`) canvas.style.width = `${w}px`
+    if (canvas.style.height !== `${h}px`) canvas.style.height = `${h}px`
+    let ctx = ctxRef.current
+    if (!ctx) {
+      const next = canvas.getContext('2d')
+      if (next && typeof next.setTransform === 'function') ctxRef.current = next
+      ctx = next
+    }
     if (!ctx || typeof ctx.setTransform !== 'function') {
       placePopover()
       return
@@ -252,6 +288,7 @@ export function GraphCanvas({
       nodes: sceneNodes,
       edges: sceneEdges,
       labelsEnabled: labelsRef.current,
+      vignette: !(dragNode.current || dragPan.current || pinchRef.current),
     })
     if (onFrameRef.current) {
       onFrameRef.current({
@@ -286,16 +323,16 @@ export function GraphCanvas({
   useLayoutEffect(() => {
     if (userMoved.current) return
     if (width < 2 || height < 2) return
-    camRef.current = fitCamera(pointsOf(model.nodes, posRef.current), width, height, viewPadding(width, height))
+    camRef.current = fitCamera(pointsOf(model.nodes, posRef.current), width, height, viewPadding(width, height, overlay || width < 768))
     requestDraw()
-  }, [width, height, model])
+  }, [width, height, model, overlay])
 
   useEffect(() => {
     if (!fitTick) return
     const view = sizeRef.current
     if (view.width < 2 || view.height < 2) return
     userMoved.current = true
-    camRef.current = fitCamera(pointsOf(modelRef.current.nodes, posRef.current), view.width, view.height, viewPadding(view.width, view.height))
+    camRef.current = fitCamera(pointsOf(modelRef.current.nodes, posRef.current), view.width, view.height, paddingFor())
     requestDraw()
   }, [fitTick])
 
@@ -390,7 +427,7 @@ export function GraphCanvas({
       poseGen.current += 1
       const view = sizeRef.current
       if (settled && !userMoved.current && !didSettleFit.current && view.width > 2 && view.height > 2) {
-        camRef.current = fitCamera(pointsOf(current.nodes, xy), view.width, view.height, viewPadding(view.width, view.height))
+        camRef.current = fitCamera(pointsOf(current.nodes, xy), view.width, view.height, paddingFor())
         didSettleFit.current = true
       }
       requestDraw()
@@ -508,184 +545,339 @@ export function GraphCanvas({
     }
   }, [model, lockedPositions])
 
-  const ensureIndex = () => {
-    if (indexGen.current === poseGen.current && indexRef.current.size) return indexRef.current
-    const nodes = modelRef.current.nodes
-    const xy = posRef.current
-    const items = nodes.map((node, index) => ({
-      id: node.id,
-      x: xy[index * 2] || 0,
-      y: xy[index * 2 + 1] || 0,
-      r: node.radius,
-    }))
-    const index = new PointIndex(items)
-    indexRef.current = index
-    indexGen.current = poseGen.current
-    return index
-  }
-
-  const localPoint = (clientX: number, clientY: number) => {
+  useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas) return { x: clientX, y: clientY }
-    const rect = canvas.getBoundingClientRect()
-    return { x: clientX - rect.left, y: clientY - rect.top }
-  }
-
-  const pick = (x: number, y: number) => {
-    const cam = camRef.current
-    const world = screenToWorld(cam, x, y)
-    return hitTest(ensureIndex(), world.x, world.y, 8 / (cam.k || 1))
-  }
-
-  const pinAt = (index: number, x: number, y: number) => {
-    const xy = posRef.current
-    if (xy.length >= (index + 1) * 2) {
-      xy[index * 2] = x
-      xy[index * 2 + 1] = y
+    if (!canvas) return
+    const draw = () => requestDrawRef.current()
+    let sawTouch = 0
+    const seen = new WeakSet<Event>()
+    const once = (event: Event) => {
+      if (seen.has(event)) return false
+      seen.add(event)
+      return true
     }
-    poseGen.current += 1
-    driverRef.current?.pin(index, x, y)
-    requestDraw()
-  }
 
-  const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
-    const canvas = canvasRef.current
-    try {
-      canvas?.setPointerCapture(event.pointerId)
-    } catch {
-      /* ignore */
+    const publishCamera = () => {
+      const el = wrapRef.current
+      if (!el) return
+      const cam = camRef.current
+      el.dataset.camX = cam.x.toFixed(2)
+      el.dataset.camY = cam.y.toFixed(2)
+      el.dataset.camK = cam.k.toFixed(3)
     }
-    if (pointers.current.size >= 2) {
-      const pts = [...pointers.current.values()]
-      const rect = canvas?.getBoundingClientRect()
-      const left = rect?.left || 0
-      const top = rect?.top || 0
-      pinchRef.current = {
-        dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1,
-        midX: (pts[0].x + pts[1].x) / 2 - left,
-        midY: (pts[0].y + pts[1].y) / 2 - top,
-        cam: { ...camRef.current },
+
+    const markGesture = () => {
+      const el = wrapRef.current
+      if (!el) return
+      const next = pinchRef.current ? 'pinch' : dragNode.current ? 'node' : dragPan.current ? 'pan' : ''
+      if (el.dataset.gesture !== next) el.dataset.gesture = next
+    }
+
+    const ensureIndex = () => {
+      if (indexGen.current === poseGen.current && indexRef.current.size) return indexRef.current
+      const nodes = modelRef.current.nodes
+      const xy = posRef.current
+      const items = nodes.map((node, index) => ({
+        id: node.id,
+        x: xy[index * 2] || 0,
+        y: xy[index * 2 + 1] || 0,
+        r: node.radius,
+      }))
+      const index = new PointIndex(items)
+      indexRef.current = index
+      indexGen.current = poseGen.current
+      return index
+    }
+
+    const localPoint = (clientX: number, clientY: number) => {
+      const rect = canvas.getBoundingClientRect()
+      return { x: clientX - rect.left, y: clientY - rect.top }
+    }
+
+    const pick = (x: number, y: number) => {
+      const cam = camRef.current
+      const world = screenToWorld(cam, x, y)
+      return hitTest(ensureIndex(), world.x, world.y, 8 / (cam.k || 1))
+    }
+
+    const flushPin = () => {
+      const drag = dragNode.current
+      if (!drag) return
+      driverRef.current?.pin(drag.index, drag.x, drag.y)
+    }
+
+    const pinAt = (index: number, x: number, y: number) => {
+      const xy = posRef.current
+      if (xy.length >= (index + 1) * 2) {
+        xy[index * 2] = x
+        xy[index * 2 + 1] = y
       }
-      if (dragNode.current) {
-        driverRef.current?.release(dragNode.current.index, 0, 0)
+      poseGen.current += 1
+      if (!pinFrame.current) {
+        pinFrame.current = requestAnimationFrame(() => {
+          pinFrame.current = 0
+          flushPin()
+        })
+      }
+      draw()
+    }
+
+    const commitCamera = (next: Camera) => {
+      if (!Number.isFinite(next.x) || !Number.isFinite(next.y) || !Number.isFinite(next.k) || next.k === 0) return
+      camRef.current = next
+      publishCamera()
+    }
+
+    const endPointer = (pointerId: number, commitTap: boolean) => {
+      const drag = dragNode.current
+      const pan = dragPan.current
+      const known = pointers.current.has(pointerId) || drag?.pointerId === pointerId || pan?.pointerId === pointerId
+      if (!known) return
+      pointers.current.delete(pointerId)
+      if (pointers.current.size < 2) pinchRef.current = null
+      if (drag && drag.pointerId === pointerId) {
+        if (pinFrame.current) {
+          cancelAnimationFrame(pinFrame.current)
+          pinFrame.current = 0
+        }
         dragNode.current = null
+        driverRef.current?.pin(drag.index, drag.x, drag.y)
+        driverRef.current?.release(drag.index, drag.vx, drag.vy)
+        if (!drag.moved && commitTap) {
+          const next = selectedRef.current === drag.id ? null : drag.id
+          selectedRef.current = next
+          setSelectedId(next)
+        }
+        draw()
       }
-      dragPan.current = null
-      return
-    }
-    const local = localPoint(event.clientX, event.clientY)
-    const hit = pick(local.x, local.y)
-    if (hit) {
-      const index = modelRef.current.nodes.findIndex((node) => node.id === hit.id)
-      const world = screenToWorld(camRef.current, local.x, local.y)
-      dragNode.current = {
-        pointerId: event.pointerId,
-        index,
-        id: hit.id,
-        x: world.x,
-        y: world.y,
-        vx: 0,
-        vy: 0,
-        moved: false,
-        px: local.x,
-        py: local.y,
+      if (pan && pan.pointerId === pointerId) {
+        dragPan.current = null
+        if (!pan.moved && commitTap && pointers.current.size === 0) {
+          selectedRef.current = null
+          setSelectedId(null)
+          draw()
+        }
       }
-      pinAt(index, world.x, world.y)
-      if (canvas) canvas.style.cursor = 'grabbing'
-      return
+      if (pointers.current.size === 1 && !dragNode.current && !dragPan.current) {
+        const entry = [...pointers.current.entries()][0]
+        const local = localPoint(entry[1].x, entry[1].y)
+        dragPan.current = { pointerId: entry[0], px: local.x, py: local.y, cam: { ...camRef.current }, moved: true }
+      }
+      try {
+        if (canvas.hasPointerCapture?.(pointerId)) canvas.releasePointerCapture(pointerId)
+      } catch {
+        /* ignore */
+      }
+      if (!pointers.current.size) canvas.style.cursor = 'grab'
+      markGesture()
     }
-    dragPan.current = { pointerId: event.pointerId, px: local.x, py: local.y, cam: { ...camRef.current }, moved: false }
-    if (canvas) canvas.style.cursor = 'grabbing'
-  }
 
-  const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    if (pointers.current.has(event.pointerId)) {
+    const onPointerDown = (event: PointerEvent) => {
+      // A new primary touch means every previous finger is up. iOS Safari often
+      // drops pointerup after setPointerCapture, which used to leave a ghost
+      // finger and turn every later pan into a broken pinch.
+      if (event.pointerType === 'touch' && event.isPrimary) {
+        for (const id of [...pointers.current.keys()]) endPointer(id, false)
+      }
+      if (event.pointerType === 'touch') {
+        sawTouch = performance.now()
+        if (event.cancelable) event.preventDefault()
+      }
       pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      if (event.pointerType !== 'touch') {
+        try {
+          canvas.setPointerCapture(event.pointerId)
+        } catch {
+          /* capture is optional; window listeners still see the gesture */
+        }
+      }
+      if (pointers.current.size >= 2) {
+        const pts = [...pointers.current.values()]
+        const rect = canvas.getBoundingClientRect()
+        pinchRef.current = {
+          dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1,
+          midX: (pts[0].x + pts[1].x) / 2 - rect.left,
+          midY: (pts[0].y + pts[1].y) / 2 - rect.top,
+          cam: { ...camRef.current },
+        }
+        if (dragNode.current) {
+          if (pinFrame.current) {
+            cancelAnimationFrame(pinFrame.current)
+            pinFrame.current = 0
+          }
+          driverRef.current?.release(dragNode.current.index, 0, 0)
+          dragNode.current = null
+        }
+        dragPan.current = null
+        markGesture()
+        return
+      }
+      const local = localPoint(event.clientX, event.clientY)
+      const hit = pick(local.x, local.y)
+      if (hit) {
+        const index = modelRef.current.nodes.findIndex((node) => node.id === hit.id)
+        const world = screenToWorld(camRef.current, local.x, local.y)
+        dragNode.current = {
+          pointerId: event.pointerId,
+          index,
+          id: hit.id,
+          x: world.x,
+          y: world.y,
+          vx: 0,
+          vy: 0,
+          moved: false,
+          px: local.x,
+          py: local.y,
+        }
+        pinAt(index, world.x, world.y)
+        if (event.pointerType !== 'touch') canvas.style.cursor = 'grabbing'
+        markGesture()
+        return
+      }
+      dragPan.current = { pointerId: event.pointerId, px: local.x, py: local.y, cam: { ...camRef.current }, moved: false }
+      if (event.pointerType !== 'touch') canvas.style.cursor = 'grabbing'
+      markGesture()
     }
-    const canvas = canvasRef.current
-    if (pinchRef.current && pointers.current.size >= 2) {
-      const pts = [...pointers.current.values()]
-      const rect = canvas?.getBoundingClientRect()
-      const left = rect?.left || 0
-      const top = rect?.top || 0
-      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1
-      const midX = (pts[0].x + pts[1].x) / 2 - left
-      const midY = (pts[0].y + pts[1].y) / 2 - top
-      const pinch = pinchRef.current
-      const zoomed = zoomAt(pinch.cam, pinch.midX, pinch.midY, dist / pinch.dist)
-      camRef.current = panBy(zoomed, midX - pinch.midX, midY - pinch.midY)
-      userMoved.current = true
-      requestDraw()
-      return
-    }
-    const local = localPoint(event.clientX, event.clientY)
-    const drag = dragNode.current
-    if (drag && drag.pointerId === event.pointerId) {
-      const world = screenToWorld(camRef.current, local.x, local.y)
-      drag.vx = world.x - drag.x
-      drag.vy = world.y - drag.y
-      drag.x = world.x
-      drag.y = world.y
-      if (Math.hypot(local.x - drag.px, local.y - drag.py) > 4) drag.moved = true
-      pinAt(drag.index, world.x, world.y)
-      return
-    }
-    const pan = dragPan.current
-    if (pan && pan.pointerId === event.pointerId) {
-      if (Math.hypot(local.x - pan.px, local.y - pan.py) > 3) {
-        pan.moved = true
+
+    const onPointerMove = (event: PointerEvent) => {
+      if (!once(event)) return
+      const tracked = pointers.current.has(event.pointerId)
+      if (!tracked && event.target !== canvas) return
+      if (event.pointerType === 'mouse' && !tracked && performance.now() - sawTouch < 800) return
+      if (tracked) pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      if (pinchRef.current && pointers.current.size >= 2) {
+        const pts = [...pointers.current.values()]
+        const rect = canvas.getBoundingClientRect()
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1
+        const midX = (pts[0].x + pts[1].x) / 2 - rect.left
+        const midY = (pts[0].y + pts[1].y) / 2 - rect.top
+        const pinch = pinchRef.current
+        commitCamera(panBy(zoomAt(pinch.cam, pinch.midX, pinch.midY, dist / pinch.dist), midX - pinch.midX, midY - pinch.midY))
         userMoved.current = true
+        draw()
+        return
       }
-      camRef.current = panBy(pan.cam, local.x - pan.px, local.y - pan.py)
-      requestDraw()
-      return
+      const local = localPoint(event.clientX, event.clientY)
+      const drag = dragNode.current
+      if (drag && drag.pointerId === event.pointerId) {
+        const world = screenToWorld(camRef.current, local.x, local.y)
+        drag.vx = world.x - drag.x
+        drag.vy = world.y - drag.y
+        drag.x = world.x
+        drag.y = world.y
+        if (Math.hypot(local.x - drag.px, local.y - drag.py) > 4) drag.moved = true
+        pinAt(drag.index, world.x, world.y)
+        return
+      }
+      const pan = dragPan.current
+      if (pan && pan.pointerId === event.pointerId) {
+        if (Math.hypot(local.x - pan.px, local.y - pan.py) > 3) {
+          pan.moved = true
+          userMoved.current = true
+        }
+        commitCamera(panBy(pan.cam, local.x - pan.px, local.y - pan.py))
+        draw()
+        return
+      }
+      if (event.pointerType === 'touch' || event.pointerType === 'pen') return
+      if (event.target !== canvas) {
+        if (!hoverRef.current) return
+        hoverRef.current = null
+        setHoverId(null)
+        draw()
+        return
+      }
+      const hit = pick(local.x, local.y)
+      const id = hit?.id || null
+      canvas.style.cursor = id ? 'pointer' : 'grab'
+      if (hoverRef.current === id) return
+      hoverRef.current = id
+      setHoverId(id)
+      draw()
     }
-    if (event.pointerType === 'touch') return
-    const hit = pick(local.x, local.y)
-    const id = hit?.id || null
-    if (canvas) canvas.style.cursor = id ? 'pointer' : 'grab'
-    if (hoverRef.current === id) return
-    hoverRef.current = id
-    setHoverId(id)
-    requestDraw()
-  }
 
-  const endPointer = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    pointers.current.delete(event.pointerId)
-    if (pointers.current.size < 2) pinchRef.current = null
-    const drag = dragNode.current
-    if (drag && drag.pointerId === event.pointerId) {
-      dragNode.current = null
-      driverRef.current?.release(drag.index, drag.vx, drag.vy)
-      if (!drag.moved) {
-        const next = selectedRef.current === drag.id ? null : drag.id
-        selectedRef.current = next
-        setSelectedId(next)
-      }
-      requestDraw()
+    const onPointerUp = (event: PointerEvent) => {
+      if (!once(event)) return
+      endPointer(event.pointerId, event.type !== 'pointercancel')
     }
-    const pan = dragPan.current
-    if (pan && pan.pointerId === event.pointerId) {
-      dragPan.current = null
-      if (!pan.moved && !pinchRef.current) {
-        selectedRef.current = null
-        setSelectedId(null)
-        requestDraw()
-      }
-    }
-    const canvas = canvasRef.current
-    if (canvas) canvas.style.cursor = 'grab'
-  }
 
-  const onPointerLeave = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    if (dragNode.current || dragPan.current || pinchRef.current) return
-    if (event.pointerType === 'touch') return
-    if (!hoverRef.current) return
-    hoverRef.current = null
-    setHoverId(null)
-    requestDraw()
-  }
+    const onLeave = (event: PointerEvent) => {
+      if (dragNode.current || dragPan.current || pinchRef.current) return
+      if (event.pointerType === 'touch' || event.pointerType === 'pen') return
+      if (!hoverRef.current) return
+      hoverRef.current = null
+      setHoverId(null)
+      draw()
+    }
+
+    const blockTouch = (event: TouchEvent) => {
+      if (event.cancelable) event.preventDefault()
+    }
+
+    const syncTouches = (event: TouchEvent) => {
+      const touches = event.touches
+      if (!touches) return
+      const live = new Set<number>()
+      for (let i = 0; i < touches.length; i += 1) live.add(touches[i].identifier)
+      for (const id of [...pointers.current.keys()]) {
+        if (!live.has(id)) endPointer(id, live.size === 0)
+      }
+    }
+
+    const onBlur = () => {
+      for (const id of [...pointers.current.keys()]) endPointer(id, false)
+    }
+
+    const onHide = () => {
+      if (document.hidden) onBlur()
+    }
+
+    const onDoubleClick = () => {
+      const view = sizeRef.current
+      if (view.width < 2 || view.height < 2) return
+      userMoved.current = true
+      commitCamera(fitCamera(pointsOf(modelRef.current.nodes, posRef.current), view.width, view.height, paddingFor()))
+      draw()
+    }
+
+    canvas.addEventListener('pointerdown', onPointerDown)
+    canvas.addEventListener('pointermove', onPointerMove)
+    canvas.addEventListener('pointerup', onPointerUp)
+    canvas.addEventListener('pointercancel', onPointerUp)
+    canvas.addEventListener('pointerleave', onLeave)
+    canvas.addEventListener('dblclick', onDoubleClick)
+    canvas.addEventListener('touchstart', blockTouch, { passive: false })
+    canvas.addEventListener('touchmove', blockTouch, { passive: false })
+    canvas.addEventListener('lostpointercapture', onPointerUp)
+    window.addEventListener('pointermove', onPointerMove, true)
+    window.addEventListener('pointerup', onPointerUp, true)
+    window.addEventListener('pointercancel', onPointerUp, true)
+    window.addEventListener('touchend', syncTouches, true)
+    window.addEventListener('touchcancel', syncTouches, true)
+    window.addEventListener('blur', onBlur)
+    document.addEventListener('visibilitychange', onHide)
+
+    return () => {
+      canvas.removeEventListener('pointerdown', onPointerDown)
+      canvas.removeEventListener('pointermove', onPointerMove)
+      canvas.removeEventListener('pointerup', onPointerUp)
+      canvas.removeEventListener('pointercancel', onPointerUp)
+      canvas.removeEventListener('pointerleave', onLeave)
+      canvas.removeEventListener('dblclick', onDoubleClick)
+      canvas.removeEventListener('touchstart', blockTouch)
+      canvas.removeEventListener('touchmove', blockTouch)
+      canvas.removeEventListener('lostpointercapture', onPointerUp)
+      window.removeEventListener('pointermove', onPointerMove, true)
+      window.removeEventListener('pointerup', onPointerUp, true)
+      window.removeEventListener('pointercancel', onPointerUp, true)
+      window.removeEventListener('touchend', syncTouches, true)
+      window.removeEventListener('touchcancel', syncTouches, true)
+      window.removeEventListener('blur', onBlur)
+      document.removeEventListener('visibilitychange', onHide)
+      if (pinFrame.current) cancelAnimationFrame(pinFrame.current)
+      pinFrame.current = 0
+    }
+  }, [])
 
   const focusId = hoverId || selectedId
   const focusAttr = focusId ? focusMembers(focusId, adj, showVersions) : ''
@@ -705,20 +897,7 @@ export function GraphCanvas({
         data-testid="memory-graph-canvas"
         role="img"
         aria-label={ariaLabel}
-        className="absolute inset-0 h-full w-full cursor-grab"
-        style={{ touchAction: 'none' }}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={endPointer}
-        onPointerCancel={endPointer}
-        onPointerLeave={onPointerLeave}
-        onDoubleClick={() => {
-          const view = sizeRef.current
-          if (view.width < 2 || view.height < 2) return
-          userMoved.current = true
-          camRef.current = fitCamera(pointsOf(modelRef.current.nodes, posRef.current), view.width, view.height, viewPadding(view.width, view.height))
-          requestDraw()
-        }}
+        className="graph-canvas absolute inset-0 h-full w-full"
       />
       {active ? (
         <div

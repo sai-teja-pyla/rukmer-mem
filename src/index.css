@@ -231,6 +231,40 @@ body {
   color: var(--graph-text);
   box-shadow: 0 0 0 1px var(--graph-border);
 }
+.memory-graph .graph-canvas {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.memory-graph .graph-sheet {
+  animation: graph-sheet-in 180ms ease-out;
+  -webkit-overflow-scrolling: touch;
+}
+@keyframes graph-sheet-in {
+  from { transform: translate3d(0, 16px, 0); opacity: 0.6; }
+  to { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .memory-graph .graph-sheet { animation: none; }
+}
+
+.console-root {
+  -webkit-tap-highlight-color: transparent;
+}
+.console-main,
+.console-nav {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+.console-root :where(button, a, summary, input, textarea, select, label) {
+  touch-action: manipulation;
+}
+@media (max-width: 767px) {
+  .console-root :where(input, textarea, select) {
+    font-size: 16px;
+  }
+}
 
 .term-cursor {
   display: inline-block;

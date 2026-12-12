@@ -64,7 +64,7 @@ function MemoriesUsed({ citations }: { citations?: TranscriptCitation[] }) {
   );
 }
 
-export function ChatTranscript({ messages, busy }: { messages: TranscriptMessage[]; busy?: boolean }) {
+export const ChatTranscript = React.memo(function ChatTranscript({ messages, busy }: { messages: TranscriptMessage[]; busy?: boolean }) {
   if (!messages.length) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center text-center py-8">
@@ -104,4 +104,4 @@ export function ChatTranscript({ messages, busy }: { messages: TranscriptMessage
       ) : null}
     </div>
   );
-}
+});

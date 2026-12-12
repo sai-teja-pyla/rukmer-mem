@@ -35,18 +35,18 @@ export function GraphToolbar({
             type="button"
             aria-pressed={colorMode === mode}
             onClick={() => onColorMode(mode)}
-            className={`graph-toggle flex-1 h-7 rounded-md text-[12px] capitalize ${colorMode === mode ? '' : 'graph-muted'}`}
+            className={`graph-toggle flex-1 h-11 sm:h-9 rounded-md text-[13px] capitalize touch-manipulation ${colorMode === mode ? '' : 'graph-muted'}`}
           >
             {mode === 'space' ? 'Space' : 'Tag'}
           </button>
         ))}
       </div>
-      <label className="flex items-center gap-2 text-[12.5px]">
-        <input type="checkbox" checked={showLabels} onChange={(event) => onLabels(event.target.checked)} />
+      <label className="flex items-center gap-2.5 min-h-11 sm:min-h-9 text-[13px] touch-manipulation">
+        <input className="h-4 w-4" type="checkbox" checked={showLabels} onChange={(event) => onLabels(event.target.checked)} />
         Show labels
       </label>
-      <label className="flex items-center gap-2 text-[12.5px]">
-        <input type="checkbox" checked={showVersions} onChange={(event) => onVersions(event.target.checked)} />
+      <label className="flex items-center gap-2.5 min-h-11 sm:min-h-9 text-[13px] touch-manipulation">
+        <input className="h-4 w-4" type="checkbox" checked={showVersions} onChange={(event) => onVersions(event.target.checked)} />
         Version chains
       </label>
       <div className="flex items-center gap-1.5">
@@ -55,15 +55,15 @@ export function GraphToolbar({
           onChange={(event) => onQuery(event.target.value)}
           placeholder="Highlight a memory"
           aria-label="Search memories"
-          className="graph-search h-8 min-w-0 flex-1 rounded-lg border px-2 text-[12.5px]"
+          className="graph-search h-11 min-w-0 flex-1 rounded-lg border px-2.5 text-base sm:h-9 sm:text-[13px]"
           style={{ borderColor: 'var(--graph-border)' }}
         />
         {query ? (
-          <button type="button" className="h-8 px-2 text-[12px] graph-muted" onClick={() => onQuery('')} aria-label="Clear search">
+          <button type="button" className="h-11 sm:h-9 px-2.5 text-[13px] graph-muted touch-manipulation" onClick={() => onQuery('')} aria-label="Clear search">
             Clear
           </button>
         ) : null}
-        <button type="button" className="h-8 px-2.5 rounded-lg border text-[12.5px] font-medium" style={{ borderColor: 'var(--graph-border)' }} onClick={onFit}>
+        <button type="button" className="h-11 sm:h-9 px-3 rounded-lg border text-[13px] font-medium touch-manipulation" style={{ borderColor: 'var(--graph-border)' }} onClick={onFit}>
           Fit
         </button>
       </div>
@@ -79,36 +79,50 @@ export function GraphLegend({
   colorMode,
   theme,
   resolveSpace,
+  expanded = false,
 }: {
   model: MemoryGraphModel
   colorMode: 'space' | 'tag'
   theme: GraphThemeName
   resolveSpace: (tag: string) => string
+  /** Render the body open, for the mobile toggle. Desktop uses a collapsed details element. */
+  expanded?: boolean
 }) {
   const swatches = legendSwatches(model.nodes, colorMode, theme, resolveSpace)
-  return (
-    <details className="graph-panel w-[min(240px,calc(100vw-1.5rem))] rounded-2xl border px-3 py-2" open>
-      <summary className="cursor-pointer text-[12px] font-medium">Legend</summary>
-      <div className="mt-2 space-y-2 text-[12px]">
-        <p className="graph-muted">{colorMode === 'space' ? 'Color is the space.' : 'Color is the container tag.'}</p>
-        <div className="space-y-1">
-          {swatches.map((swatch) => (
-            <p key={swatch.id} className="flex items-center gap-2 min-w-0">
-              <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: swatch.color, boxShadow: `0 0 8px ${swatch.color}` }} />
-              <span className="truncate">{swatch.label}</span>
-            </p>
-          ))}
-        </div>
-        <p className="flex items-center gap-2 graph-muted">
-          <span className="inline-block w-7 border-t" style={{ borderColor: 'var(--graph-muted)' }} />
-          Related memories
-        </p>
-        <p className="flex items-center gap-2">
-          <span className="inline-block w-7 border-t border-dashed" style={{ borderColor: 'var(--graph-version, #fb7185)' }} />
-          Version chain, old to new
-        </p>
-        <p className="graph-muted">Larger nodes have more connections. Faded nodes were replaced.</p>
+  const body = (
+    <div className="mt-2 space-y-2 text-[12.5px] max-h-[min(42vh,280px)] overflow-auto">
+      <p className="graph-muted">{colorMode === 'space' ? 'Color is the space.' : 'Color is the container tag.'}</p>
+      <div className="space-y-1">
+        {swatches.map((swatch) => (
+          <p key={swatch.id} className="flex items-center gap-2 min-w-0">
+            <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: swatch.color, boxShadow: `0 0 8px ${swatch.color}` }} />
+            <span className="truncate">{swatch.label}</span>
+          </p>
+        ))}
       </div>
+      <p className="flex items-center gap-2 graph-muted">
+        <span className="inline-block w-7 border-t" style={{ borderColor: 'var(--graph-muted)' }} />
+        Related memories
+      </p>
+      <p className="flex items-center gap-2">
+        <span className="inline-block w-7 border-t border-dashed" style={{ borderColor: 'var(--graph-version, #fb7185)' }} />
+        Version chain, old to new
+      </p>
+      <p className="graph-muted">Larger nodes have more connections. Faded nodes were replaced.</p>
+    </div>
+  )
+  if (expanded) {
+    return (
+      <div className="graph-panel w-[min(240px,calc(100vw-1.5rem))] rounded-2xl border px-3 py-2.5 shadow-[0_16px_40px_rgba(0,0,0,0.28)]">
+        <p className="text-[13px] font-medium">Legend</p>
+        {body}
+      </div>
+    )
+  }
+  return (
+    <details className="graph-panel w-[min(240px,calc(100vw-1.5rem))] rounded-2xl border px-3 py-1.5">
+      <summary className="cursor-pointer min-h-11 flex items-center text-[13px] font-medium touch-manipulation">Legend</summary>
+      {body}
     </details>
   )
 }

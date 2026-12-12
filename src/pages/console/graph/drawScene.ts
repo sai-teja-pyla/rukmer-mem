@@ -39,6 +39,8 @@ export function drawScene(
     nodes: SceneNode[]
     edges: SceneEdge[]
     labelsEnabled: boolean
+    /** Skip the full-screen gradient while a finger is down so pans stay cheap. */
+    vignette?: boolean
   }
 ) {
   const { width, height, dpr, camera, theme, nodes, edges, labelsEnabled } = args
@@ -106,6 +108,7 @@ export function drawScene(
     drawLabel(ctx, node, k, theme, width, camera.x)
   }
 
+  if (args.vignette === false) return
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   const glow = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.2, width / 2, height / 2, Math.max(width, height) * 0.72)
   glow.addColorStop(0, 'rgba(0,0,0,0)')

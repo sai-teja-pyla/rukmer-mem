@@ -157,7 +157,7 @@ export function GhostButton({
       aria-disabled={disabled}
       title={title}
       onClick={onClick}
-      className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-white/[0.1] text-[13px] ${
+      className={`inline-flex items-center gap-1.5 min-h-11 h-auto px-3 py-2 sm:min-h-0 sm:h-8 sm:py-0 rounded-lg border border-white/[0.1] text-[13px] touch-manipulation ${
         disabled ? 'text-zinc-500 cursor-not-allowed' : 'text-zinc-300 hover:bg-white/[0.04]'
       } ${className}`}
     >

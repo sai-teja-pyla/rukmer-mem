@@ -30,13 +30,23 @@ export function zoomAt(cam: Camera, sx: number, sy: number, factor: number): Cam
 
 export type ViewPadding = number | { top?: number; right?: number; bottom?: number; left?: number }
 
-/** Leaves room for the toolbar on the left and the legend along the bottom. */
-export function viewPadding(width: number, height: number): { top: number; right: number; bottom: number; left: number } {
+/**
+ * Docked chrome reserves a left column for the toolbar.
+ * Overlay chrome (phones, and touch tablets) only needs room for a small chip.
+ */
+export function viewPadding(
+  width: number,
+  height: number,
+  overlay = width < 768
+): { top: number; right: number; bottom: number; left: number } {
+  if (overlay) {
+    return { top: 68, right: 28, bottom: 76, left: 28 }
+  }
   return {
-    top: 46,
-    right: Math.min(160, Math.max(48, width * 0.1)),
-    bottom: Math.min(150, Math.max(28, height * 0.2)),
-    left: Math.min(300, Math.max(24, width * 0.34)),
+    top: 40,
+    right: Math.min(140, Math.max(40, width * 0.08)),
+    bottom: Math.min(88, Math.max(36, height * 0.1)),
+    left: Math.min(280, Math.max(40, width * 0.26)),
   }
 }
 
