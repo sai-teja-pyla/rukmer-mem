@@ -135,13 +135,14 @@ export function isChatter(text: string) {
 }
 
 const PREFERENCE_STATEMENT = /\b(?:i|we)\s+(?:like|love|prefer|drink)\b|\b(?:my favourite|my favorite|favourite|favorite|my coffee|i drink)\b/i;
+const CORRECTION = /\bswitched\s+(?:from\s+\S+(?:\s+\S+){0,4}\s+)?to\b|\b(?:changed|change)\s+to\b|\bno longer\b|\b(?:my|our)\s+(?:usual|regular|go-to)\b|\bactually\b[^.]{0,48}\b(?:prefer|like|drink|use|switched|is)\b/i;
 
 export function looksLikeDurableFact(text: string) {
   const t = text.trim();
   if (!t || isQuestion(t)) return false;
   const explicit = /\b(remember that|please remember|save this|note that|don't forget|do not forget)\b/i.test(t);
   if (isChatter(t) && !explicit) return false;
-  if (PREFERENCE_STATEMENT.test(t) || explicit) return true;
+  if (PREFERENCE_STATEMENT.test(t) || explicit || CORRECTION.test(t)) return true;
   if (t.length < 12) return false;
   if (/\b(remember that|save this|note that|don't forget|do not forget|important|decision|we decided|i decided|the plan|deadline|launch|prefer|i work|my name|i am|i'm|i live|based in|we need|next step|constraint|requirement|must store|must not)\b/i.test(t)) {
     return true;

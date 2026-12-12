@@ -9,17 +9,11 @@ import {
 import { currentModel, geminiTryList } from './models.js';
 import { rememberTranscript } from './pipeline.js';
 import { MEMORY_TOOLS, runMemoryTool } from './tools.js';
-import { readTagsFor, readableSpaces } from './spaces.js';
+import { readTagsFor, readableSpaces, resolveWriteTag, spaceSaveLabel } from './spaces.js';
 import { resolveOwnedTag } from './tenancy.js';
 import { isProduction } from './security.js';
 
 export type Provider = 'openai' | 'anthropic' | 'gemini' | 'grok';
-
-function tagOf(req: Request) {
-  const uid = req.memoryUser?.uid;
-  if (!uid) throw new Error('Sign in required for memory');
-  return resolveOwnedTag(uid, String(req.headers['x-container-tag'] || req.body?.containerTag || ''));
-}
 
 function memoryOn(req: Request) {
   const v = String(req.headers['x-rukmer-memory'] || 'on').toLowerCase();
@@ -87,20 +81,36 @@ export function keyFor(provider: Provider, req: Request) {
   return header(req, 'x-grok-key') || header(req, 'x-xai-key') || token || serverProviderKey('grok');
 }
 
+function scopeOf(req: Request) {
+  const raw = String(req.headers['x-rukmer-scope'] || req.body?.memoryScope || req.body?.scope || 'private');
+  if (raw === 'team' || raw === 'org') return 'team';
+  if (raw === 'all') return 'all';
+  return 'private';
+}
+
+function activeTag(req: Request) {
+  const uid = req.memoryUser?.uid;
+  if (!uid) throw new Error('Sign in required for memory');
+  const requested = String(req.headers['x-container-tag'] || req.body?.containerTag || '');
+  if (scopeOf(req) === 'team') return resolveWriteTag(uid, 'team', requested).tag;
+  return resolveOwnedTag(uid, requested);
+}
+
 function spaceOf(tag: string, actorId?: string) {
   const space = actorId ? readableSpaces(actorId).find((row) => row.tag === tag) : undefined;
-  const personal = !tag.startsWith('tm_');
+  const personal = !space || space.kind === 'private';
   return {
-    spaceKind: personal ? 'personal' : 'team',
-    spaceLabel: personal ? 'Personal' : space?.name || 'Organization',
+    spaceKind: personal ? 'personal' : space.kind === 'org' ? 'organization' : 'team',
+    spaceLabel: actorId ? spaceSaveLabel(actorId, tag) : personal ? 'Personal' : 'Organization',
   };
 }
 
-async function rememberNow(tag: string, messages: { role?: string; content?: string }[], actorId: string | undefined, source: string) {
+async function rememberNow(tag: string, messages: { role?: string; content?: string }[], actorId: string | undefined, source: string, scope?: string) {
   const started = Date.now();
+  if (!tag) return { saved: false, skipped: true, reason: 'no-organization', ...spaceOf(tag, actorId), ms: Date.now() - started };
   try {
     const saved = await Promise.race([
-      rememberTranscript({ containerTag: tag, source, messages, actorId }),
+      rememberTranscript({ containerTag: tag, source, messages, actorId, scope: scope === 'team' ? 'team' : undefined }),
       new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 4000)),
     ]);
     const place = spaceOf(tag, actorId);
@@ -212,7 +222,8 @@ export async function completeChat(req: Request, res: Response) {
     delete req.body.sessionId;
     delete req.body.threadId;
   }
-  const tag = tagOf(req);
+  const scope = scopeOf(req);
+  const tag = activeTag(req);
   const model = currentModel(String(req.body?.model || 'gemini-4-hydrogen'));
   const provider = providerFromModel(model);
   const key = keyFor(provider, req);
@@ -231,8 +242,7 @@ export async function completeChat(req: Request, res: Response) {
 
   let mem: Awaited<ReturnType<typeof buildMemoryInjection>> | null = null;
   let messages = rawMessages;
-  if (useMemory) {
-    const scope = String(req.headers['x-rukmer-scope'] || req.body?.memoryScope || req.body?.scope || 'private');
+  if (useMemory && tag) {
     const tags = uid ? readTagsFor(uid, { scope, teamId: req.body?.teamId, containerTag: tag }) : [tag];
     const knowable = uid ? readTagsFor(uid, { scope: 'all' }) : tags;
     const allowed = req.memoryUser?.containerTags;
@@ -319,6 +329,7 @@ export async function completeChat(req: Request, res: Response) {
         rawMessages.slice(-6).map((message) => ({ role: message.role, content: String(message.content || '') })),
         uid,
         req.body?.source === 'playground' ? 'playground' : 'conversation',
+        scope,
       )
     : { saved: false, skipped: true, reason: useMemory ? 'model failed' : 'memory off', ...spaceOf(tag, uid) };
   const citations = (mem?.retrieved.matches || []).map((match) => ({

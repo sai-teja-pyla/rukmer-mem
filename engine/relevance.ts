@@ -17,6 +17,7 @@ export type MemoryHit = {
   subject?: string;
   predicate?: string;
   object?: string;
+  createdAt?: string;
 };
 
 /** Whole-word tokens. "like" is a stop word, so it cannot match "likes" or "likely". */
@@ -46,7 +47,7 @@ export function isProfileQuestion(query: string) {
   return /\b(about me|who am i|my profile|what do you know)\b/i.test(query);
 }
 
-const DRINK = /\b(coffee|drink|espresso|latte|cappuccino|tea|mocha|americano|matcha|chai|milk|beverage)\b/i;
+const DRINK = /\b(coffee|drink|espresso|latte|cortado|cappuccino|tea|mocha|americano|matcha|chai|milk|beverage)\b/i;
 
 /** Questions about the user's own likes, drinks, or favorites. Not general knowledge. */
 export function isPreferenceQuestion(query: string) {
@@ -66,6 +67,16 @@ export function preferenceBoost(query: string, item: MemoryHit) {
   if (DRINK.test(query) && !DRINK.test(blob)) return 0;
   if (!DRINK.test(query)) return 0;
   return 0.72;
+}
+
+/** A just-saved fact should outrank an older fact with the same relevance. */
+function recencyNudge(createdAt?: string) {
+  const at = Date.parse(createdAt || '');
+  if (!Number.isFinite(at)) return 0;
+  const days = (Date.now() - at) / 86400000;
+  if (days < 2) return 0.2;
+  if (days < 14) return 0.08;
+  return 0;
 }
 
 /**
@@ -159,6 +170,7 @@ export function selectMemories<T extends MemoryHit>(
       relevance = Math.max(relevance, pref);
       keep = true;
     }
+    if (keep) relevance = Math.min(1, relevance + recencyNudge(item.createdAt));
     if (aboutUser && item.source === 'profile') {
       relevance = Math.max(relevance, Math.max(strictness, WEAK_BEST));
       keep = true;
@@ -185,13 +197,23 @@ export function selectMemories<T extends MemoryHit>(
     deduped.push(row);
   }
   if (!deduped.length) return [] as T[];
-  const best = deduped[0].relevance;
+  let pool = deduped;
+  if (isPreferenceQuestion(query) && DRINK.test(query)) {
+    const drinks = pool.filter((row) => preferenceBoost(query, row.item) > 0);
+    if (drinks.length > 1) {
+      const keep = [...drinks].sort(
+        (a, b) => String(b.item.createdAt || '').localeCompare(String(a.item.createdAt || '')) || a.index - b.index
+      )[0];
+      pool = pool.filter((row) => preferenceBoost(query, row.item) <= 0 || row === keep);
+    }
+  }
+  const best = pool[0].relevance;
   const lexicalKeeper = deduped[0].lexical >= LEXICAL_GATE && best >= strictness;
   const preferenceKeeper = deduped.some((row) => preferenceBoost(query, row.item) > 0);
   if (best < WEAK_BEST && !lexicalKeeper && !preferenceKeeper && !(aboutUser && deduped[0].item.source === 'profile')) return [] as T[];
 
   const out: T[] = [];
-  for (const row of deduped) {
+  for (const row of pool) {
     const close = best - row.relevance <= SCORE_GAP + 1e-9 && row.relevance + 1e-9 >= best * SCORE_RATIO;
     const profileKeep = aboutUser && row.item.source === 'profile';
     const prefKeep = preferenceBoost(query, row.item) > 0;

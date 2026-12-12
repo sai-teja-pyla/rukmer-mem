@@ -518,7 +518,7 @@ const guarded = await searchMemory('What coffee do I like?', {
   topK: 4,
 });
 check('team search does not leak personal text', !JSON.stringify(guarded.matches || []).toLowerCase().includes('espresso'));
-check('team search hints at personal', guarded.otherSpaceHint?.found === true && guarded.otherSpaceHint.spaceKind === 'personal' && guarded.otherSpaceHint.requiresConfirmation === true, JSON.stringify({ hint: guarded.otherSpaceHint, n: guarded.matches?.length, tag: teamTag }));
+check('team search does not hint that a personal memory exists', !guarded.otherSpaceHint, JSON.stringify({ hint: guarded.otherSpaceHint, n: guarded.matches?.length, tag: teamTag }));
 const quiet = await runMemoryTool('searchMemories', { query: 'What coffee do I like?', scope: 'team', teamId: team.id }, 'prefuser', { containerTags: [teamTag] });
 check('a team-only key gets no personal hint', !quiet.otherSpaceHint && !JSON.stringify(quiet.matches || []).toLowerCase().includes('espresso'));
 const denied = await runMemoryTool('copyMemoryToSpace', { memoryId: espresso.document?.id, containerTag: teamTag }, 'prefuser');
