@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { getState, sha } from './core.js';
+import { getState, noteTombstones, sha } from './core.js';
 import { canRead, eraseMemory } from './governance.js';
 import { issueBrowserKey } from './oauth.js';
 
@@ -68,6 +68,8 @@ export function createBrowserPair(uid: string) {
   const state = getState();
   const now = Date.now();
   const current = Array.isArray(state.browserPairs) ? state.browserPairs : [];
+  const dropped = current.filter((row) => !(row.exp > now && row.uid !== uid));
+  if (dropped.length) noteTombstones(dropped.map((row) => `pair:${row.hash}`));
   state.browserPairs = current.filter((row) => row.exp > now && row.uid !== uid);
   state.browserPairs.push({ hash: sha(code), uid, exp: now + 2 * 60 * 1000 });
   return { code, expiresIn: 120 };
@@ -79,7 +81,10 @@ export async function claimBrowserPair(code: string, browser: string) {
   const pairs = state.browserPairs || [];
   const index = pairs.findIndex((row) => row.hash === hash);
   const rec = index >= 0 ? pairs[index] : undefined;
-  if (index >= 0) pairs.splice(index, 1);
+  if (index >= 0) {
+    noteTombstones([`pair:${hash}`]);
+    pairs.splice(index, 1);
+  }
   state.browserPairs = pairs;
   if (!rec || rec.exp < Date.now() || !rec.uid) return null;
   const label = browser === 'Chrome' || browser === 'Edge' || browser === 'Brave' ? browser : 'Chromium';

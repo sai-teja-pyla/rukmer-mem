@@ -266,6 +266,12 @@ export interface ErasureRec {
   completed: boolean;
 }
 
+/** A hard delete. Merges drop any row with this id so a stale instance cannot bring it back. */
+export interface TombstoneRec {
+  id: string;
+  at: string;
+}
+
 export interface EngineState {
   documents: DocRec[];
   chunks: ChunkRec[];
@@ -288,6 +294,7 @@ export interface EngineState {
   redactionPolicies: RedactionPolicyRec[];
   audit: AuditRec[];
   erasures: ErasureRec[];
+  tombstones: TombstoneRec[];
   connectorRequests?: { id: string; at: string; uid: string; email?: string; tool: string; useCase: string }[];
   rev: number;
 }
@@ -318,6 +325,7 @@ function empty(): EngineState {
     redactionPolicies: [],
     audit: [],
     erasures: [],
+    tombstones: [],
     connectorRequests: [],
     rev: 0,
   };
@@ -447,9 +455,17 @@ export function assertProductionSecrets() {
 }
 
 let state: EngineState = empty();
-let gcsTimer: ReturnType<typeof setTimeout> | null = null;
 let gcsGeneration = 0;
-let gcsMergeAt = 0;
+let gcsCheckedAt = 0;
+let refreshFlight: Promise<void> | null = null;
+let persistDirty = false;
+let lastPersistOk = true;
+let persistQueue: Promise<void> = Promise.resolve();
+let gcsTail: Promise<void> = Promise.resolve();
+
+/** Non-forced callers (API-key lookup) share one metadata read. Request handlers pass force. */
+const GCS_FRESH_MS = 250;
+const TOMBSTONE_CAP = 50000;
 let storeSource: 'gcs' | 'local' | 'memory' | 'error' = 'memory';
 let storeProblem = '';
 let storeReader: null | (() => Promise<string | null>) = null;
@@ -589,69 +605,281 @@ export async function assertStoreNotPublic() {
   }
 }
 
-async function pullGcs() {
+function materialize(partial: Partial<EngineState> | null | undefined): EngineState {
+  const next = empty();
+  if (!partial) return next;
+  for (const key of Object.keys(next) as (keyof EngineState)[]) {
+    const value = partial[key];
+    if (value !== undefined) (next as unknown as Record<string, unknown>)[key] = value;
+  }
+  return next;
+}
+
+function isPreconditionFailed(err: unknown) {
+  const coded = err as { code?: number; status?: number };
+  return Number(coded.code || coded.status || 0) === 412;
+}
+
+/** Download only when the generation is unchanged across the read, so a concurrent write is not treated as current. */
+async function readStableFile(file: GcsFileHandle): Promise<{ raw: string; generation: number } | null> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const [before] = await file.getMetadata();
+    const generation = Number(before.generation || 0);
+    const [buf] = await file.download();
+    const [after] = await file.getMetadata();
+    if (generation && generation === Number(after.generation || 0)) {
+      return { raw: buf.toString('utf8'), generation };
+    }
+  }
+  return null;
+}
+
+async function fetchRemoteSnapshot(fatal: boolean, note = fatal): Promise<{ snapshot: Partial<EngineState>; generation: number } | null> {
   try {
     if (storeReader) {
       const raw = await storeReader();
-      if (raw == null) return false;
-      noteRawStore(raw);
-      state = { ...empty(), ...decodeState(raw) };
-      return true;
+      if (raw == null) return null;
+      if (note) noteRawStore(raw);
+      return { snapshot: decodeState(raw), generation: gcsGeneration };
     }
     const file = await gcsFile();
-    if (!file) return false;
-    const [buf] = await file.download();
-    const [meta] = await file.getMetadata();
-    gcsGeneration = Number(meta.generation || 0);
-    const raw = buf.toString('utf8');
-    noteRawStore(raw);
-    state = { ...empty(), ...decodeState(raw) };
-    return true;
+    if (!file) return null;
+    const stable = await readStableFile(file);
+    if (!stable) {
+      if (!fatal) return null;
+      noteMemoryStoreProblem("Couldn't read the memory store");
+      throw Object.assign(new Error("Couldn't read the memory store"), { status: 503, expose: true });
+    }
+    if (note) noteRawStore(stable.raw);
+    return { snapshot: decodeState(stable.raw), generation: stable.generation };
   } catch (err) {
-    if (isMissingStore(err)) return false;
-    noteMemoryStoreProblem("Couldn't read the memory store");
+    if (isMissingStore(err)) return null;
+    if ((err as { status?: number }).status === 503) throw err;
     console.error('memory store read failed', (err as Error).message || err);
+    if (!fatal) return null;
+    noteMemoryStoreProblem("Couldn't read the memory store");
     throw Object.assign(new Error("Couldn't read the memory store"), { status: 503, expose: true });
   }
 }
 
-/** Pull API keys written by another instance without replacing newer local memory. */
-export async function mergeRemoteApiKeys() {
-  if (Date.now() - gcsMergeAt < 3000) return;
-  gcsMergeAt = Date.now();
-  const file = await gcsFile();
-  if (!file) return;
-  try {
-    const [buf] = await file.download();
-    const [meta] = await file.getMetadata();
-    gcsGeneration = Number(meta.generation || gcsGeneration || 0);
-    const remote = decodeState(buf.toString('utf8'));
-    const seen = new Set(state.apiKeys.map((k) => k.hash));
-    for (const key of remote.apiKeys || []) {
-      if (key?.hash && !seen.has(key.hash)) state.apiKeys.push(key);
+function withGcsLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = gcsTail.then(fn, fn);
+  gcsTail = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
+function schedulePersist(): Promise<void> {
+  persistDirty = true;
+  persistQueue = persistQueue.catch(() => undefined).then(async () => {
+    while (persistDirty) {
+      persistDirty = false;
+      lastPersistOk = await withGcsLock(() => pushGcs());
     }
-  } catch {
-    /* object missing */
+  });
+  return persistQueue;
+}
+
+export function flushPersist(): Promise<void> {
+  return persistQueue.then(
+    () => undefined,
+    () => undefined
+  );
+}
+
+/** Record ids that must stay deleted across instance merges. */
+export function noteTombstones(ids: string[], at = new Date().toISOString()) {
+  const list = (state.tombstones = state.tombstones || []);
+  const seen = new Set(list.map((row) => row.id));
+  for (const id of ids) {
+    const key = String(id || '');
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    list.push({ id: key, at });
   }
+  if (list.length > TOMBSTONE_CAP) state.tombstones = list.slice(list.length - TOMBSTONE_CAP);
+}
+
+type RowStamp = {
+  forgotten?: boolean;
+  isLatest?: boolean;
+  updatedAt?: string;
+  recordedAt?: string;
+  createdAt?: string;
+  at?: string;
+  joinedAt?: string;
+  lastUsed?: string | null;
+  validFrom?: string;
+  archivedAt?: string | null;
+  status?: string;
+  gov?: { deletedAt?: string | null; archived?: boolean };
+  memoryIds?: string[];
+};
+
+function deletedRow(row: RowStamp) {
+  return row.forgotten === true || !!row.gov?.deletedAt || row.gov?.archived === true;
+}
+
+function rowStamp(row: RowStamp) {
+  return String(row.updatedAt || row.recordedAt || row.gov?.deletedAt || row.archivedAt || row.createdAt || row.at || row.joinedAt || row.lastUsed || row.validFrom || '');
+}
+
+function statusRank(status?: string) {
+  if (status === 'removed' || status === 'revoked' || status === 'expired') return 40;
+  if (status === 'confirmed' || status === 'accepted') return 30;
+  if (status === 'active') return 20;
+  if (status === 'pending') return 10;
+  return 0;
+}
+
+function preferRow<T extends RowStamp>(current: T, currentRev: number, next: T, nextRev: number): T {
+  const currentDeleted = deletedRow(current);
+  const nextDeleted = deletedRow(next);
+  if (currentDeleted !== nextDeleted) return currentDeleted ? current : next;
+  if (current.isLatest === false && next.isLatest !== false) return current;
+  if (next.isLatest === false && current.isLatest !== false) return next;
+  const currentRank = statusRank(current.status);
+  const nextRank = statusRank(next.status);
+  if (currentRank !== nextRank) return currentRank > nextRank ? current : next;
+  if (current.archivedAt && !next.archivedAt) return current;
+  if (next.archivedAt && !current.archivedAt) return next;
+  const currentAt = rowStamp(current);
+  const nextAt = rowStamp(next);
+  if (currentAt && nextAt && currentAt !== nextAt) return currentAt > nextAt ? current : next;
+  const chosen = nextRev > currentRev ? next : current;
+  if (!Array.isArray(current.memoryIds) && !Array.isArray(next.memoryIds)) return chosen;
+  const memoryIds = [...new Set([...(current.memoryIds || []), ...(next.memoryIds || [])])];
+  return { ...chosen, memoryIds };
+}
+
+function indexRows<T>(
+  local: T[] | undefined,
+  remote: T[] | undefined,
+  id: (row: T) => string,
+  localRev: number,
+  remoteRev: number,
+  tombs: Set<string>,
+  tombKey?: (row: T) => string
+): T[] {
+  const map = new Map<string, { row: T; rev: number }>();
+  const take = (rows: T[] | undefined, rev: number) => {
+    for (const row of rows || []) {
+      if (!row) continue;
+      const key = id(row);
+      if (!key) continue;
+      if (tombs.has(key) || (tombKey && tombs.has(tombKey(row)))) continue;
+      const prev = map.get(key);
+      if (!prev) map.set(key, { row, rev });
+      else map.set(key, { row: preferRow(prev.row as RowStamp, prev.rev, row as RowStamp, rev) as T, rev: Math.max(prev.rev, rev) });
+    }
+  };
+  take(local, localRev);
+  take(remote, remoteRev);
+  return [...map.values()].map((entry) => entry.row);
+}
+
+function newest<T extends { at?: string }>(rows: T[], cap: number) {
+  return [...rows].sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).slice(0, cap);
+}
+
+function memorySignature(snapshot: EngineState) {
+  const pick = <T>(rows: T[] | undefined, map: (row: T) => unknown) =>
+    (rows || []).map(map).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  return JSON.stringify({
+    documents: pick(snapshot.documents, (row) => [row.id, row.forgotten, row.gov?.deletedAt || '', row.text, row.title]),
+    chunks: pick(snapshot.chunks, (row) => [row.id, row.docId, row.forgotten, row.gov?.deletedAt || '', row.text]),
+    triples: pick(snapshot.triples, (row) => [row.id, row.isLatest !== false, row.subject, row.predicate, row.object, row.gov?.deletedAt || '', row.evidence]),
+    entities: pick(snapshot.entities, (row) => [row.id, ...(row.memoryIds || [])]),
+    links: pick(snapshot.links, (row) => [row.id, row.fromId, row.toId]),
+    apiKeys: pick(snapshot.apiKeys, (row) => [row.hash, row.ownerUid || '', row.lastUsed || '']),
+    tombstones: pick(snapshot.tombstones, (row) => row.id),
+    teams: pick(snapshot.teams, (row) => [row.id, row.archivedAt || '']),
+    teamMembers: pick(snapshot.teamMembers, (row) => [row.teamId, row.uid, row.status || '']),
+    orgs: pick(snapshot.orgs, (row) => row.id),
+    orgMembers: pick(snapshot.orgMembers, (row) => [row.orgId, row.uid, row.status || '']),
+    browserPairs: pick(snapshot.browserPairs, (row) => row.hash),
+    oauthCodes: pick(snapshot.oauthCodes, (row) => row.code),
+    oauthRefreshes: pick(snapshot.oauthRefreshes, (row) => row.hash),
+    oauthClients: pick(snapshot.oauthClients, (row) => row.id),
+    teamInvites: pick(snapshot.teamInvites, (row) => [row.id, row.status]),
+    audit: pick(snapshot.audit, (row) => row.id),
+    erasures: pick(snapshot.erasures, (row) => row.id),
+    requests: pick(snapshot.requests, (row) => row.id),
+    jobs: pick(snapshot.jobs, (row) => row.id),
+    retention: pick(snapshot.retentionPolicies, (row) => row.id),
+    redaction: pick(snapshot.redactionPolicies, (row) => [row.tenantId, row.credentials, row.payment, row.sensitive]),
+    connectors: pick(snapshot.connectorRequests, (row) => row.id),
+  });
+}
+
+/**
+ * Union two snapshots by id. A higher rev must not drop the other instance's
+ * documents, facts, memories, or API keys. Tombstones and soft-deletes win.
+ */
+export function mergeStoredState(local: Partial<EngineState>, remote: Partial<EngineState>, opts?: { bumpRev?: boolean }): EngineState {
+  const localRev = Number(local.rev || 0);
+  const remoteRev = Number(remote.rev || 0);
+  const tombs = new Set([...(local.tombstones || []), ...(remote.tombstones || [])].map((row) => row.id).filter(Boolean));
+  const merged = empty();
+  merged.tombstones = indexRows(local.tombstones, remote.tombstones, (row) => row.id, localRev, remoteRev, new Set());
+  merged.documents = indexRows(local.documents, remote.documents, (row) => row.id, localRev, remoteRev, tombs);
+  merged.chunks = indexRows(local.chunks, remote.chunks, (row) => row.id, localRev, remoteRev, tombs).filter(
+    (row) => !tombs.has(row.id) && !tombs.has(row.docId)
+  );
+  merged.triples = indexRows(local.triples, remote.triples, (row) => row.id, localRev, remoteRev, tombs);
+  merged.entities = indexRows(local.entities, remote.entities, (row) => row.id, localRev, remoteRev, tombs)
+    .map((row) => (row.memoryIds ? { ...row, memoryIds: row.memoryIds.filter((id) => !tombs.has(id)) } : row))
+    .filter((row) => !row.memoryIds || row.memoryIds.length > 0);
+  merged.links = indexRows(local.links, remote.links, (row) => row.id, localRev, remoteRev, tombs).filter(
+    (row) => !tombs.has(row.fromId) && !tombs.has(row.toId)
+  );
+  merged.apiKeys = indexRows(local.apiKeys, remote.apiKeys, (row) => row.hash, localRev, remoteRev, tombs, (row) => `key:${row.hash}`);
+  merged.browserPairs = indexRows(local.browserPairs, remote.browserPairs, (row) => row.hash, localRev, remoteRev, tombs, (row) => `pair:${row.hash}`);
+  merged.oauthRefreshes = indexRows(local.oauthRefreshes, remote.oauthRefreshes, (row) => row.hash, localRev, remoteRev, tombs, (row) => `refresh:${row.hash}`);
+  merged.oauthCodes = indexRows(local.oauthCodes, remote.oauthCodes, (row) => row.code, localRev, remoteRev, tombs, (row) => `code:${row.code}`);
+  merged.oauthClients = indexRows(local.oauthClients, remote.oauthClients, (row) => row.id, localRev, remoteRev, tombs);
+  merged.orgs = indexRows(local.orgs, remote.orgs, (row) => row.id, localRev, remoteRev, tombs);
+  merged.orgMembers = indexRows(local.orgMembers, remote.orgMembers, (row) => `${row.orgId}:${row.uid}`, localRev, remoteRev, tombs);
+  merged.teams = indexRows(local.teams, remote.teams, (row) => row.id, localRev, remoteRev, tombs);
+  merged.teamMembers = indexRows(local.teamMembers, remote.teamMembers, (row) => `${row.teamId}:${row.uid}`, localRev, remoteRev, tombs);
+  merged.teamInvites = indexRows(local.teamInvites, remote.teamInvites, (row) => row.id, localRev, remoteRev, tombs);
+  merged.retentionPolicies = indexRows(local.retentionPolicies, remote.retentionPolicies, (row) => row.id, localRev, remoteRev, tombs);
+  merged.redactionPolicies = indexRows(local.redactionPolicies, remote.redactionPolicies, (row) => row.tenantId, localRev, remoteRev, tombs);
+  merged.audit = newest(indexRows(local.audit, remote.audit, (row) => row.id, localRev, remoteRev, tombs), 2000);
+  merged.erasures = newest(indexRows(local.erasures, remote.erasures, (row) => row.id, localRev, remoteRev, tombs), 500);
+  merged.requests = newest(indexRows(local.requests, remote.requests, (row) => row.id, localRev, remoteRev, tombs), 4000);
+  merged.jobs = newest(indexRows(local.jobs, remote.jobs, (row) => row.id, localRev, remoteRev, tombs), 2000);
+  merged.connectorRequests = newest(
+    indexRows(local.connectorRequests, remote.connectorRequests, (row) => row.id, localRev, remoteRev, tombs),
+    2000
+  );
+  merged.rev = opts?.bumpRev === false ? Math.max(remoteRev, localRev) : Math.max(remoteRev, localRev) + 1;
+  return merged;
+}
+
+/** Pull keys and memories written by another instance. A generation change never advances without a merge. */
+export async function mergeRemoteApiKeys() {
+  await refreshStateIfStale();
 }
 
 async function pushGcs(attempt = 0): Promise<boolean> {
   const file = await gcsFile();
   if (!file) return true;
+  const body = encodeState(state);
   try {
-    await file.save(encodeState(state), gcsSaveOptions('application/json', gcsGeneration));
+    await file.save(body, gcsSaveOptions('application/json', gcsGeneration));
     const [meta] = await file.getMetadata();
     gcsGeneration = Number(meta.generation || 0);
     return true;
   } catch (err) {
-    const code = Number((err as { code?: number }).code || 0);
-    if (code === 412 && attempt < 3) {
+    if (isPreconditionFailed(err) && attempt < 3) {
       try {
-        const [buf] = await file.download();
-        const [meta] = await file.getMetadata();
-        const remote = decodeState(buf.toString('utf8'));
-        gcsGeneration = Number(meta.generation || 0);
-        state = mergeStoredState(state, remote);
+        const stable = await readStableFile(file);
+        if (!stable) return false;
+        gcsGeneration = stable.generation;
+        state = mergeStoredState(state, decodeState(stable.raw));
         shapeState();
         return pushGcs(attempt + 1);
       } catch (inner) {
@@ -664,31 +892,54 @@ async function pushGcs(attempt = 0): Promise<boolean> {
   }
 }
 
-function unionBy<T>(primary: T[] | undefined, extra: T[] | undefined, id: (row: T) => string) {
-  const out: T[] = [];
-  const seen = new Set<string>();
-  for (const row of [...(Array.isArray(primary) ? primary : []), ...(Array.isArray(extra) ? extra : [])]) {
-    const key = id(row);
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
-    out.push(row);
-  }
-  return out;
+async function refreshBody() {
+  let contributed = false;
+  await withGcsLock(async () => {
+    if (!storeReader) {
+      const file = await gcsFile();
+      if (!file) return;
+      let generation = 0;
+      try {
+        const [meta] = await file.getMetadata();
+        generation = Number(meta.generation || 0);
+      } catch (err) {
+        if (isMissingStore(err)) return;
+        console.warn('memory store metadata failed', (err as Error).message || err);
+        return;
+      }
+      if (!generation || generation === gcsGeneration) return;
+    }
+    const remote = await fetchRemoteSnapshot(false, false);
+    if (!remote) return;
+    if (!storeReader && remote.generation && remote.generation === gcsGeneration) return;
+    const before = materialize(state);
+    const remoteState = materialize(remote.snapshot);
+    const merged = mergeStoredState(before, remoteState, { bumpRev: false });
+    const remoteView = mergeStoredState(remoteState, remoteState, { bumpRev: false });
+    gcsGeneration = remote.generation || gcsGeneration;
+    if (memorySignature(before) !== memorySignature(merged)) {
+      merged.rev = Math.max(before.rev || 0, remoteState.rev || 0) + 1;
+      state = merged;
+      shapeState();
+      console.info('memory store refreshed from a newer snapshot');
+    }
+    if (memorySignature(merged) !== memorySignature(remoteView)) contributed = true;
+  });
+  if (contributed) await schedulePersist();
 }
 
-/** Keep the newer memory snapshot and carry keys and browser pairings from the other copy. */
-export function mergeStoredState(local: Partial<EngineState>, remote: Partial<EngineState>): EngineState {
-  const remoteRev = Number(remote.rev || 0);
-  const localRev = Number(local.rev || 0);
-  const newer = remoteRev > localRev ? remote : local;
-  const older = newer === remote ? local : remote;
-  const merged = { ...empty(), ...newer };
-  merged.apiKeys = unionBy(newer.apiKeys, older.apiKeys, (row) => row.hash);
-  merged.browserPairs = unionBy(newer.browserPairs, older.browserPairs, (row) => row.hash);
-  merged.oauthRefreshes = unionBy(newer.oauthRefreshes, older.oauthRefreshes, (row) => row.hash);
-  merged.oauthCodes = unionBy(newer.oauthCodes, older.oauthCodes, (row) => row.code);
-  merged.rev = Math.max(remoteRev, localRev) + 1;
-  return merged;
+/**
+ * Metadata check for a newer GCS snapshot. Forced on user requests so a refresh
+ * sees another instance's write. getState() does not call this.
+ */
+export async function refreshStateIfStale(opts?: { force?: boolean }) {
+  if (!opts?.force && Date.now() - gcsCheckedAt < GCS_FRESH_MS) return;
+  if (refreshFlight) return refreshFlight;
+  refreshFlight = refreshBody().finally(() => {
+    gcsCheckedAt = Date.now();
+    refreshFlight = null;
+  });
+  return refreshFlight;
 }
 
 function shapeState() {
@@ -708,6 +959,7 @@ function shapeState() {
   state.redactionPolicies = state.redactionPolicies || [];
   state.audit = state.audit || [];
   state.erasures = state.erasures || [];
+  state.tombstones = state.tombstones || [];
   state.connectorRequests = state.connectorRequests || [];
   state.documents = state.documents || [];
   state.chunks = state.chunks || [];
@@ -724,17 +976,37 @@ export async function loadState() {
     if (fs.existsSync(DATA_FILE)) {
       const raw = fs.readFileSync(DATA_FILE, 'utf8');
       noteRawStore(raw);
-      state = { ...empty(), ...decodeState(raw) };
+      state = materialize(decodeState(raw));
       hadLocal = true;
     }
   } catch {
     state = empty();
     storeNeedsRewrite = false;
   }
-  const fromGcs = await pullGcs();
+  const remote = await fetchRemoteSnapshot(true);
+  let publishBootMerge = false;
+  if (remote) {
+    gcsGeneration = remote.generation;
+    const remoteState = materialize(remote.snapshot);
+    if (hadLocal) {
+      const merged = mergeStoredState(state, remoteState, { bumpRev: false });
+      const remoteView = mergeStoredState(remoteState, remoteState, { bumpRev: false });
+      const changedFromRemote = memorySignature(merged) !== memorySignature(remoteView);
+      const changedFromLocal = memorySignature(merged) !== memorySignature(state);
+      merged.rev = Math.max(state.rev || 0, remoteState.rev || 0);
+      if (changedFromRemote && changedFromLocal) {
+        merged.rev += 1;
+        publishBootMerge = true;
+      }
+      state = merged;
+    } else {
+      state = remoteState;
+    }
+  }
   shapeState();
+  if (publishBootMerge) await persistNow();
   storeProblem = '';
-  storeSource = fromGcs ? 'gcs' : hadLocal ? 'local' : 'memory';
+  storeSource = remote ? 'gcs' : hadLocal ? 'local' : 'memory';
 }
 
 function writeLocal() {
@@ -751,27 +1023,29 @@ function writeLocal() {
 export function saveState() {
   state.rev = (state.rev || 0) + 1;
   writeLocal();
-  if (gcsTimer) clearTimeout(gcsTimer);
-  gcsTimer = setTimeout(() => {
-    void pushGcs();
-  }, 250);
+  void schedulePersist().catch((err) => console.warn('memory persist failed', (err as Error).message || err));
 }
 
 export function discardPendingPersistForTests() {
-  if (gcsTimer) {
-    clearTimeout(gcsTimer);
-    gcsTimer = null;
-  }
+  persistDirty = false;
 }
 
 export async function persistNow() {
   writeLocal();
-  if (gcsTimer) {
-    clearTimeout(gcsTimer);
-    gcsTimer = null;
-  }
-  const saved = await pushGcs();
-  if (!saved && process.env.K_SERVICE) throw new Error('Memory store could not be saved');
+  await schedulePersist();
+  if (!lastPersistOk && process.env.K_SERVICE) throw new Error('Memory store could not be saved');
+}
+
+export function captureStoreForTests() {
+  return { state: structuredClone(state), generation: gcsGeneration };
+}
+
+export function restoreStoreForTests(snap: { state: EngineState; generation: number }) {
+  state = structuredClone(snap.state);
+  shapeState();
+  gcsGeneration = snap.generation;
+  gcsCheckedAt = 0;
+  persistDirty = false;
 }
 
 /** Rewrite a plaintext store, or one opened with the previous key, under the current key. */

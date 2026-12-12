@@ -151,12 +151,31 @@ export function looksLikeDurableFact(text: string) {
   return t.length >= 28 && /\b(is|are|was|were|will|should|must|decided|owns|uses|needs|plans|building|works|stores|wants)\b/i.test(t);
 }
 
-/** A one-word answer such as "espresso" after a coffee question becomes a preference statement. */
+const ACK =
+  /^(thanks|thank you|thankyou|thx|ty|ok|okay|k|kk|cool|got it|sounds good|lol|lmao|haha|hehe|nice|hi|hello|hey|yo|yes|no|yep|nope|yeah|nah|sure|please|bye|goodbye|good morning|good night|sup|hmm+|hm|idk|wow|great|awesome|perfect|done|yup|alright|all right|np)$/i;
+
+function cleanPreferenceAnswer(raw: string) {
+  return String(raw || '')
+    .trim()
+    .replace(/^["'`“”]+|["'`“”]+$/g, '')
+    .replace(/[.!]+$/g, '')
+    .trim();
+}
+
+export function isConversationalAck(text: string) {
+  const t = cleanPreferenceAnswer(text);
+  if (!t) return true;
+  return ACK.test(t);
+}
+
+/** A short answer such as "coffee" after a drink question becomes a preference statement. */
 export function preferenceFromContext(latest: string, context: string) {
-  const answer = String(latest || '').trim();
-  if (!answer || answer.length > 48 || answer.includes('?') || isChatter(answer) || isQuestion(answer)) return '';
+  const answer = cleanPreferenceAnswer(latest);
+  if (!answer || answer.length > 48 || answer.includes('?') || isQuestion(answer) || isConversationalAck(answer)) return '';
+  if (isJunkName(answer)) return '';
+  if (answer.length >= 8 && isChatter(answer)) return '';
   if (looksLikeDurableFact(answer)) return '';
-  if (!/\b(coffee|drink|tea|espresso|beverage)\b/i.test(context)) return '';
+  if (!/\b(coffee|drink|tea|espresso|beverage|latte|chai|cortado|cappuccino|mocha|americano|matcha|milk)\b/i.test(context)) return '';
   return `I like ${answer}`;
 }
 

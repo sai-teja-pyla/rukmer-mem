@@ -1,6 +1,6 @@
 import type { Express, NextFunction, Request, Response } from 'express';
 import crypto from 'crypto';
-import { assertProductionSecrets, assertStoreNotPublic, encryptionAtRest, getState, loadState, memoryStoreProblem, memoryStoreSource, noteMemoryStoreProblem, persistNow, readBlob, reencryptLoadedStore, saveState, sha, shortestPath, uid } from './core.js';
+import { assertProductionSecrets, assertStoreNotPublic, encryptionAtRest, flushPersist, getState, loadState, memoryStoreProblem, memoryStoreSource, noteMemoryStoreProblem, noteTombstones, persistNow, readBlob, reencryptLoadedStore, refreshStateIfStale, saveState, sha, shortestPath, uid } from './core.js';
 import {
   chatWithMemory,
   forgetById,
@@ -245,6 +245,23 @@ export function mountMemoryEngine(app: Express) {
   app.use(memoryAuth);
   app.use(rejectIdentityOverride);
   app.use(rateLimit);
+  app.use((req, res, next) => {
+    if (!engineRoute(req.path) || req.path === '/health') return next();
+    type LooseEnd = (this: Response, ...args: unknown[]) => Response;
+    const origEnd = res.end as unknown as LooseEnd;
+    let sealed = false;
+    res.end = function (this: Response, ...args: unknown[]) {
+      if (sealed) return origEnd.apply(this, args);
+      sealed = true;
+      void flushPersist().finally(() => {
+        origEnd.apply(this, args);
+      });
+      return this;
+    } as typeof res.end;
+    void refreshStateIfStale({ force: true })
+      .catch((err) => console.warn('memory refresh failed', (err as Error).message || err))
+      .finally(() => next());
+  });
   mountOauth(app);
   app.use((req, res, next) => {
     const start = Date.now();
@@ -719,6 +736,8 @@ export function mountMemoryEngine(app: Express) {
       const doomed = state.apiKeys.filter((k) => k.ownerUid === uid && k.connector === app);
       for (const key of doomed) {
         await forgetKey(key.hash);
+        const dropped = (state.oauthRefreshes || []).filter((row) => row.keyHash === key.hash);
+        if (dropped.length) noteTombstones(dropped.map((row) => `refresh:${row.hash}`));
         state.oauthRefreshes = (state.oauthRefreshes || []).filter((row) => row.keyHash !== key.hash);
       }
       if (doomed.length) {

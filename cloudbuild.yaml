@@ -20,6 +20,9 @@ steps:
     args: ['push', 'gcr.io/$PROJECT_ID/rukmer-saas']
 
   # 3. Deploy to Cloud Run.
+  # The service uses Cloud Run's default concurrency, so several instances
+  # share one GCS object. Each memory request reloads a newer generation, and
+  # a conflicting write merges by id. Do not pin --max-instances=1.
   # The engine store bucket is named only by MEMORY_GCS_BUCKET (no code default).
   # MEMORY_DATA_KEY comes from Secret Manager, not from --update-env-vars.
   # --update-secrets mounts MEMORY_DATA_KEY=MEMORY_DATA_KEY:latest without

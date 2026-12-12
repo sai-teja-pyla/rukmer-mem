@@ -1084,10 +1084,11 @@ export async function chatWithMemory(
   }
 
   if (opts.remember !== false && query.trim()) {
+    const prior = (opts.history || []).slice(-6).map((turn) => ({ role: turn.role, content: turn.content }));
     void rememberTranscript({
       containerTag: tag,
       source: opts.source && !/-router$/.test(opts.source) ? opts.source : 'conversation',
-      messages: [{ role: 'user', content: query }],
+      messages: [...prior, { role: 'user', content: query }],
       actorId: opts.actorId,
     }).catch(() => undefined);
   }
