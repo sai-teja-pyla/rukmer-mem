@@ -34,5 +34,12 @@ export function useMemoryResource<T>(loader: () => Promise<T>, opts?: { enabled?
   const retry = () => {
     void client.resetQueries({ queryKey: ['memory-resource', reloadKey] });
   };
-  return { data: (query.data as T | undefined) ?? null, error: query.error instanceof Error ? query.error.message : '', phase, retry, reload: () => void query.refetch() };
+  return {
+    data: (query.data as T | undefined) ?? null,
+    error: query.error instanceof Error ? query.error.message : '',
+    phase,
+    placeholder: query.isPlaceholderData,
+    retry,
+    reload: () => void query.refetch(),
+  };
 }
