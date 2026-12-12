@@ -1,4 +1,4 @@
-import { getState, mergeRemoteApiKeys, sha, type ApiKeyRec, type OauthRefreshRec } from './core.js';
+import { getState, mergeRemoteApiKeys, noteTombstones, sha, type ApiKeyRec, type OauthRefreshRec } from './core.js';
 import { stripUndefined } from './stripUndefined.js';
 import { listMyTeams } from './teams.js';
 
@@ -117,6 +117,7 @@ export async function keysFor(uid: string) {
 }
 
 export async function forgetKey(hash: string) {
+  noteTombstones([`key:${hash}`]);
   getState().apiKeys = getState().apiKeys.filter((k) => k.hash !== hash);
   const firestore = await db();
   if (!firestore) return;
@@ -159,6 +160,7 @@ export async function readRefresh(hash: string) {
 export async function consumeRefresh(hash: string) {
   const rec = await readRefresh(hash);
   const state = getState();
+  noteTombstones([`refresh:${hash}`]);
   state.oauthRefreshes = (state.oauthRefreshes || []).filter((row) => row.hash !== hash);
   const firestore = await db();
   if (firestore) await firestore.collection('rukmerOauthRefresh').doc(hash).delete().catch(() => undefined);

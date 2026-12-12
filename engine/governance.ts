@@ -13,6 +13,7 @@ import {
   encryptionAtRest,
   encryptionWarning,
   getState,
+  noteTombstones,
   saveState,
   uid,
   type AuditRec,
@@ -357,6 +358,11 @@ export function eraseIds(ids: string[], actorId: string) {
     if (doc.fileId) deleteBlob(doc.fileId);
     for (const chunk of state.chunks) if (chunk.docId === doc.id) gone.add(chunk.id);
   }
+  const removedLinkIds = state.links.filter((link) => gone.has(link.fromId) || gone.has(link.toId)).map((link) => link.id);
+  const droppedEntityIds = state.entities
+    .filter((entity) => !!entity.memoryIds?.length && entity.memoryIds.every((id) => gone.has(id)))
+    .map((entity) => entity.id);
+  noteTombstones([...gone, ...removedLinkIds, ...droppedEntityIds]);
   const wipe = <T extends GovCarrier>(list: T[]) => list.filter((row) => !gone.has(row.id));
   const removed = rows().filter((row) => gone.has(row.id)).length;
   state.documents = wipe(state.documents);

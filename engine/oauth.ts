@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import type { Express, Request, Response } from 'express';
-import { getState, persistNow, sha, uid, type OauthClientRec, type OauthCodeRec } from './core.js';
+import { getState, noteTombstones, persistNow, sha, uid, type OauthClientRec, type OauthCodeRec } from './core.js';
 import { consumeRefresh, findKey, forgetKey, readRefresh, rememberKey, saveRefresh } from './keys.js';
 import { ALLOWED_ORIGINS } from './security.js';
 
@@ -260,7 +260,10 @@ export function mountOauth(app: Express) {
     const stateNow = getState();
     const idx = stateNow.oauthCodes.findIndex((c) => c.code === code);
     const rec = idx >= 0 ? stateNow.oauthCodes[idx] : undefined;
-    if (idx >= 0) stateNow.oauthCodes.splice(idx, 1);
+    if (idx >= 0) {
+      noteTombstones([`code:${code}`]);
+      stateNow.oauthCodes.splice(idx, 1);
+    }
     if (!rec || rec.exp < Date.now()) {
       await persistNow();
       return res.status(400).json({ error: 'invalid_grant' });

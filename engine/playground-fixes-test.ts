@@ -20,7 +20,7 @@ delete process.env.XAI_API_KEY;
 delete process.env.GROK_API_KEY;
 
 const { needsMemory, selectMemories } = await import('./relevance.js');
-const { looksLikeDurableFact } = await import('./quality.js');
+const { looksLikeDurableFact, preferenceFromContext } = await import('./quality.js');
 const { currentModel, MODEL_CATALOG, shownModel } = await import('./models.js');
 const { runMemoryTool } = await import('./tools.js');
 const { openPlaygroundSession, createPlaygroundState, appendPlayMessage, chatView, assistantText } = await import('../src/pages/console/playgroundSession.js');
@@ -505,6 +505,45 @@ const follow = await rememberTranscript({
 });
 const followHit = await searchMemory('What coffee do I like?', { containerTag: homeTag('followuser'), actorId: 'followuser', topK: 4 });
 check('a short espresso answer is stored', follow.skipped !== true && followHit.matches.some((hit) => /espresso/i.test(hit.text)));
+const drinkContext = [
+  { role: 'user', content: "what's my favourite drink" },
+  { role: 'assistant', content: "I don't have anything stored in your memory about your favourite drink." },
+];
+for (const drink of ['coffee', 'tea', 'chai', 'latte'] as const) {
+  check(`short answer ${drink} becomes a preference`, preferenceFromContext(drink, drinkContext.map((row) => row.content).join('\n')) === `I like ${drink}`);
+  const actor = `drink${drink}`;
+  const saved = await rememberTranscript({
+    containerTag: homeTag(actor),
+    source: 'playground',
+    actorId: actor,
+    messages: [...drinkContext, { role: 'user', content: drink === 'coffee' ? '"coffee"' : drink }],
+  });
+  const recalled = await searchMemory("what's my favourite drink", {
+    containerTag: homeTag(actor),
+    actorId: actor,
+    topK: 4,
+    strictness: 0.4,
+  });
+  check(
+    `${drink} answer is saved and recalled`,
+    saved.skipped !== true && recalled.matches.some((hit) => new RegExp(drink, 'i').test(hit.text)),
+    JSON.stringify({ skipped: saved.skipped, reason: saved.reason, hits: recalled.matches.map((hit) => hit.text).slice(0, 3) })
+  );
+}
+for (const noise of ['thanks', 'ok', 'yes', 'no', 'hi']) {
+  const actor = `noise${noise}`;
+  const saved = await rememberTranscript({
+    containerTag: homeTag(actor),
+    source: 'playground',
+    actorId: actor,
+    messages: [
+      { role: 'assistant', content: 'What coffee do you like?' },
+      { role: 'user', content: noise },
+    ],
+  });
+  const docs = listDocuments(homeTag(actor), actor);
+  check(`${noise} is not saved`, saved.skipped === true && docs.length === 0, JSON.stringify({ skipped: saved.skipped, reason: saved.reason, n: docs.length }));
+}
 const shared = await runMemoryTool('searchMemories', { query: 'What coffee do I like?', scope: 'private' }, 'prefuser');
 check('any connected tool sees the personal fact', (shared.matches || []).some((hit: { text?: string }) => /espresso/i.test(hit.text || '')));
 const { createTeam } = await import('./governance.js');
