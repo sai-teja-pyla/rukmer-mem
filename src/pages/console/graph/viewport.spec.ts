@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_ZOOM, MIN_ZOOM, clampZoom, fitCamera, panBy, screenToWorld, worldToScreen, zoomAt } from './viewport'
+import { MAX_ZOOM, MIN_ZOOM, clampZoom, fitCamera, panBy, screenToWorld, viewPadding, worldToScreen, zoomAt } from './viewport'
 
 describe('viewport', () => {
   it('round-trips a world point through the camera', () => {
@@ -30,6 +30,26 @@ describe('viewport', () => {
     expect(screen.y).toBeCloseTo(50)
     expect(clampZoom(0)).toBe(MIN_ZOOM)
     expect(panBy(cam, 5, -3)).toEqual({ x: 5, y: -3, k: 2 })
+  })
+
+  it('keeps a phone-width graph in the middle instead of a left column', () => {
+    const phone = viewPadding(390, 844)
+    const desktop = viewPadding(1280, 800, false)
+    expect(phone.left).toBeLessThan(48)
+    expect(phone.right).toBeLessThan(48)
+    expect(desktop.left).toBeGreaterThan(phone.left)
+    const cam = fitCamera(
+      [
+        { x: 0, y: 0 },
+        { x: 200, y: 80 },
+      ],
+      390,
+      844,
+      phone
+    )
+    const mid = worldToScreen(cam, 100, 40)
+    expect(mid.x).toBeGreaterThan(80)
+    expect(mid.x).toBeLessThan(310)
   })
 
   it('fits points inside the padded view', () => {

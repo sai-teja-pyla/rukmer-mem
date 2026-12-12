@@ -143,14 +143,14 @@ export default function MemoriesPage() {
       />
       <div className="grid lg:grid-cols-[minmax(0,1fr)_300px] gap-3">
         <div>
-          <div className="flex items-center gap-2 h-9 px-2.5 mb-3 rounded-lg border border-white/[0.08] bg-[#0c0c0e]">
-            <Search size={14} className="text-zinc-500" />
+          <div className="flex items-center gap-2 min-h-11 px-2.5 mb-3 rounded-lg border border-white/[0.08] bg-[#0c0c0e]">
+            <Search size={14} className="text-zinc-500 shrink-0" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search memories"
               aria-label="Search memories"
-              className="bg-transparent text-[13px] text-zinc-100 outline-none w-full placeholder:text-zinc-500"
+              className="bg-transparent text-base sm:text-[13px] text-zinc-100 outline-none w-full placeholder:text-zinc-500"
             />
           </div>
           <Panel>

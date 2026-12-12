@@ -95,6 +95,74 @@ const settingsNav: NavItem[] = [
   { to: '/settings/account', label: 'Account', icon: User },
 ];
 
+function CommandPalette({
+  items,
+  query,
+  onQuery,
+  onClose,
+  onChoose,
+}: {
+  items: { id: string; label: string; hint: string; to: string }[];
+  query: string;
+  onQuery: (value: string) => void;
+  onClose: () => void;
+  onChoose: (item: { id: string; label: string; hint: string; to: string }) => void;
+}) {
+  const [index, setIndex] = useState(0);
+  useEffect(() => {
+    setIndex(0);
+  }, [query, items.length]);
+  return (
+    <div className="fixed inset-0 z-[80] bg-black/50 flex items-start justify-center pt-[12vh] px-3" onClick={onClose}>
+      <div
+        className="w-[min(560px,92vw)] rounded-xl bg-[#161618] border border-white/[0.08] p-2 shadow-2xl"
+        onClick={(event) => event.stopPropagation()}
+        role="dialog"
+        aria-label="Command palette"
+      >
+        <input
+          autoFocus
+          value={query}
+          onChange={(event) => onQuery(event.target.value)}
+          placeholder="Go to a page, document, tag, or request"
+          className="w-full h-11 bg-transparent px-3 text-base sm:text-[14px] outline-none"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') onClose();
+            if (event.key === 'ArrowDown') {
+              event.preventDefault();
+              setIndex((current) => Math.min(items.length - 1, current + 1));
+            }
+            if (event.key === 'ArrowUp') {
+              event.preventDefault();
+              setIndex((current) => Math.max(0, current - 1));
+            }
+            if (event.key === 'Enter' && items[index]) {
+              event.preventDefault();
+              onChoose(items[index]);
+            }
+          }}
+        />
+        <div className="max-h-80 overflow-auto overscroll-contain">
+          {items.map((item, itemIndex) => (
+            <button
+              key={`${item.hint}-${item.id}`}
+              type="button"
+              className={`w-full text-left min-h-11 px-3 py-2 text-[13px] rounded-md flex items-center justify-between gap-3 touch-manipulation ${
+                itemIndex === index ? 'bg-white/[0.08] text-zinc-100' : 'text-zinc-300'
+              }`}
+              onMouseEnter={() => setIndex(itemIndex)}
+              onClick={() => onChoose(item)}
+            >
+              <span className="truncate">{item.label}</span>
+              <span className="text-[11px] text-zinc-500 shrink-0">{item.hint}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function PageSkeleton() {
   return (
     <div className="max-w-[1220px] mx-auto space-y-4" aria-busy="true" aria-label="Loading">
@@ -165,7 +233,6 @@ export default function ConsoleLayout({ user, restoring = false }: ConsoleLayout
   const [navOpen, setNavOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
-  const [paletteIndex, setPaletteIndex] = useState(0);
   const [paletteDocs, setPaletteDocs] = useState<{ id: string; title: string }[]>([]);
   const [paletteTags, setPaletteTags] = useState<string[]>([]);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -309,9 +376,9 @@ export default function ConsoleLayout({ user, restoring = false }: ConsoleLayout
   const paletteItems = useMemo(() => {
     const q = paletteQuery.trim().toLowerCase();
     const go = [...nav, ...settingsNav]
-      .filter((item) => item.to && item.label)
-      .filter((item) => !q || String(item.label).toLowerCase().includes(q))
-      .map((item) => ({ id: `go-${item.to}`, label: String(item.label), hint: 'Go to', to: String(item.to) }));
+      .filter((item): item is Extract<NavItem, { to: string }> => !('section' in item))
+      .filter((item) => !q || item.label.toLowerCase().includes(q))
+      .map((item) => ({ id: `go-${item.to}`, label: item.label, hint: 'Go to', to: item.to }));
     const docs = paletteDocs
       .filter((doc) => !q || doc.title.toLowerCase().includes(q))
       .slice(0, 6)
@@ -357,7 +424,7 @@ export default function ConsoleLayout({ user, restoring = false }: ConsoleLayout
     <>
       <div className="px-3 pt-3 pb-2 flex items-center gap-2">
         <div
-          className="flex-1 flex items-center gap-2 rounded-lg bg-[#141416] border border-white/[0.06] px-2.5 h-[34px] cursor-text"
+          className="flex-1 flex items-center gap-2 rounded-lg bg-[#141416] border border-white/[0.06] px-2.5 h-11 lg:h-[34px] cursor-text"
           onClick={() => searchRef.current?.focus()}
         >
           <Search size={14} className="text-zinc-500 shrink-0" />
@@ -376,7 +443,7 @@ export default function ConsoleLayout({ user, restoring = false }: ConsoleLayout
         </div>
         <button
           type="button"
-          className="lg:hidden h-[34px] w-[34px] rounded-lg border border-white/[0.08] text-zinc-300 flex items-center justify-center"
+          className="lg:hidden h-11 w-11 rounded-lg border border-white/[0.08] text-zinc-300 flex items-center justify-center touch-manipulation"
           onClick={() => setNavOpen(false)}
           aria-label="Close menu"
         >
@@ -387,7 +454,7 @@ export default function ConsoleLayout({ user, restoring = false }: ConsoleLayout
         <ScopeFilter value={memoryScope} onChange={setMemoryScope} />
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-2 pb-1">
+      <nav className="console-nav flex-1 overflow-y-auto overscroll-contain px-2 pb-1">
         {isSettings && (
           <button
             onClick={() => navigate('/overview')}
@@ -415,7 +482,7 @@ export default function ConsoleLayout({ user, restoring = false }: ConsoleLayout
               to={item.to}
               onClick={() => setNavOpen(false)}
               className={({ isActive }) =>
-                `flex items-center gap-2.5 px-2.5 h-8 rounded-lg text-[13px] mb-[1px] transition-colors ${
+                `flex items-center gap-2.5 px-2.5 min-h-11 lg:min-h-0 lg:h-8 rounded-lg text-[13px] mb-[1px] transition-colors touch-manipulation ${
                   isActive
                     ? 'bg-[#1e4b8c]/55 text-[#dbeafe]'
                     : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
@@ -547,18 +614,18 @@ export default function ConsoleLayout({ user, restoring = false }: ConsoleLayout
   );
 
   return (
-    <div className={`h-[100dvh] w-full max-w-[100vw] overflow-hidden bg-[#0a0a0b] text-zinc-200 flex ${appearance === 'light' ? 'theme-light' : ''}`}>
+    <div className={`console-root h-[100dvh] w-full max-w-[100vw] overflow-hidden bg-[#0a0a0b] text-zinc-200 flex ${appearance === 'light' ? 'theme-light' : ''}`}>
       {navOpen && (
         <button
           type="button"
           aria-label="Close menu"
-          className="fixed inset-0 z-30 bg-black/50 lg:hidden"
+          className="fixed inset-0 z-30 bg-black/50 lg:hidden touch-manipulation"
           onClick={() => setNavOpen(false)}
         />
       )}
 
       <aside
-        className={`fixed lg:static inset-y-0 left-0 z-40 w-[min(280px,86vw)] h-full flex flex-col border-r border-white/[0.05] bg-[#0c0c0e] transition-transform duration-200 ${
+        className={`fixed lg:static inset-y-0 left-0 z-40 w-[min(280px,86vw)] h-full flex flex-col border-r border-white/[0.05] bg-[#0c0c0e] transform-gpu transition-transform duration-200 ease-out motion-reduce:transition-none ${
           navOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
@@ -566,11 +633,11 @@ export default function ConsoleLayout({ user, restoring = false }: ConsoleLayout
       </aside>
 
       <div className="flex-1 min-w-0 flex flex-col h-full">
-        <header className="lg:hidden shrink-0 h-12 px-3 flex items-center gap-2 border-b border-white/[0.06] bg-[#0c0c0e] pt-[env(safe-area-inset-top)]">
+        <header className="lg:hidden shrink-0 min-h-14 px-3 py-1.5 flex items-center gap-2 border-b border-white/[0.06] bg-[#0c0c0e] pt-[max(0.375rem,env(safe-area-inset-top))]">
           <button
             type="button"
             onClick={() => setNavOpen(true)}
-            className="h-9 w-9 rounded-lg border border-white/[0.08] text-zinc-200 flex items-center justify-center"
+            className="h-11 w-11 rounded-lg border border-white/[0.08] text-zinc-200 flex items-center justify-center touch-manipulation"
             aria-label="Open menu"
           >
             <Menu size={18} />
@@ -584,7 +651,7 @@ export default function ConsoleLayout({ user, restoring = false }: ConsoleLayout
               localStorage.setItem('consoleTheme', next);
               void updateSettings({ consoleTheme: next });
             }}
-            className="h-9 w-9 rounded-lg border border-white/[0.08] text-zinc-200 flex items-center justify-center"
+            className="h-11 w-11 rounded-lg border border-white/[0.08] text-zinc-200 flex items-center justify-center touch-manipulation"
           >
             {appearance === 'light' ? <Moon size={16} /> : <Sun size={16} />}
           </button>
@@ -621,10 +688,12 @@ export default function ConsoleLayout({ user, restoring = false }: ConsoleLayout
             </button>
           </div>
         ))}
-        <div className="shrink-0 px-3 sm:px-4 pt-2 text-[13px] text-zinc-300">You are in {memoryScope === 'team' ? 'an Organization' : memoryScope === 'all' ? 'Search all spaces' : 'Personal'}</div>
+        {isImmersive ? null : (
+          <div className="shrink-0 px-3 sm:px-4 pt-2 text-[13px] text-zinc-300 truncate">You are in {memoryScope === 'team' ? 'an Organization' : memoryScope === 'all' ? 'Search all spaces' : 'Personal'}</div>
+        )}
         <main
-          className={`flex-1 min-h-0 min-w-0 bg-[#0f0f11] ${
-            isImmersive ? 'overflow-hidden p-0' : 'overflow-y-auto overflow-x-hidden p-3 sm:p-4 md:p-5'
+          className={`console-main flex-1 min-h-0 min-w-0 bg-[#0f0f11] ${
+            isImmersive ? 'overflow-hidden p-0' : 'overflow-y-auto overflow-x-hidden overscroll-contain p-3 sm:p-4 md:p-5'
           }`}
         >
           {restoring ? (
@@ -637,48 +706,13 @@ export default function ConsoleLayout({ user, restoring = false }: ConsoleLayout
         </main>
       </div>
       {paletteOpen ? (
-        <div className="fixed inset-0 z-[80] bg-black/50 flex items-start justify-center pt-[12vh]" onClick={() => setPaletteOpen(false)}>
-          <div className="w-[min(560px,92vw)] rounded-xl bg-[#161618] border border-white/[0.08] p-2" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Command palette">
-            <input
-              autoFocus
-              value={paletteQuery}
-              onChange={(e) => {
-                setPaletteQuery(e.target.value);
-                setPaletteIndex(0);
-              }}
-              placeholder="Go to a page, document, tag, or request"
-              className="w-full h-10 bg-transparent px-3 text-[14px] outline-none"
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') setPaletteOpen(false);
-                if (e.key === 'ArrowDown') {
-                  e.preventDefault();
-                  setPaletteIndex((index) => Math.min(paletteItems.length - 1, index + 1));
-                }
-                if (e.key === 'ArrowUp') {
-                  e.preventDefault();
-                  setPaletteIndex((index) => Math.max(0, index - 1));
-                }
-                if (e.key === 'Enter' && paletteItems[paletteIndex]) {
-                  e.preventDefault();
-                  choosePalette(paletteItems[paletteIndex]);
-                }
-              }}
-            />
-            <div className="max-h-80 overflow-auto">
-              {paletteItems.map((item, index) => (
-                <button
-                  key={`${item.hint}-${item.id}`}
-                  className={`w-full text-left px-3 py-2 text-[13px] rounded-md flex items-center justify-between ${index === paletteIndex ? 'bg-white/[0.08] text-zinc-100' : 'text-zinc-300'}`}
-                  onMouseEnter={() => setPaletteIndex(index)}
-                  onClick={() => choosePalette(item)}
-                >
-                  <span>{item.label}</span>
-                  <span className="text-[11px] text-zinc-500">{item.hint}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
+        <CommandPalette
+          items={paletteItems}
+          query={paletteQuery}
+          onQuery={setPaletteQuery}
+          onClose={() => setPaletteOpen(false)}
+          onChoose={choosePalette}
+        />
       ) : null}
     </div>
   );

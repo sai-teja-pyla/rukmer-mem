@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { ScopeFilter, type MemoryScope } from '../../components/console/ScopeFilter';
 import {
@@ -189,6 +189,11 @@ export default function PlaygroundPage() {
   const [requestTab, setRequestTab] = useState<RequestTab>('prompt');
   const [copied, setCopied] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    if (window.matchMedia('(min-width: 1280px)').matches) setSettingsOpen(true);
+  }, []);
   const modelBtnRef = useRef<HTMLButtonElement>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
@@ -379,6 +384,7 @@ export default function PlaygroundPage() {
     }
   }, [memoryScope, tagOptions, mine]);
 
+  const deferredInput = useDeferredValue(input);
   const payload = useMemo(
     () => ({
       mode,
@@ -397,15 +403,15 @@ export default function PlaygroundPage() {
       aggregate,
       include,
       compareWithoutMemory: compare,
-      prompt: input.trim() || submitted || null,
+      prompt: deferredInput.trim() || submitted || null,
     }),
-    [mode, memoryMode, model, tag, memoryScope, source, useProfile, retrieved, strictness, rerank, retrieval, rewrite, aggregate, include, compare, input, submitted]
+    [mode, memoryMode, model, tag, memoryScope, source, useProfile, retrieved, strictness, rerank, retrieval, rewrite, aggregate, include, compare, deferredInput, submitted]
   );
 
   const requestPreview = useMemo(() => {
     const chatBody = {
       model: model.id,
-      messages: [{ role: 'user', content: (input.trim() ? input : submitted) || 'What do you know about me?' }],
+      messages: [{ role: 'user', content: (deferredInput.trim() ? deferredInput : submitted) || 'What do you know about me?' }],
     };
     const body = JSON.stringify(mode === 'chat' ? chatBody : payload, null, 2);
     const url = mode === 'chat' ? '/v1/chat/completions' : '/v4/search';
@@ -417,7 +423,7 @@ export default function PlaygroundPage() {
       return `const res = await fetch("${url}", {\n  method: "POST",\n  headers: {\n    "Content-Type": "application/json",\n    "x-container-tag": "${tag}",\n    "x-${model.provider}-key": process.env.PROVIDER_API_KEY,\n  },\n  body: JSON.stringify(${body}),\n});`;
     }
     return `import requests\n\nrequests.post(\n  "https://app.rukmer.com${url}",\n  headers={"x-container-tag": "${tag}", "x-${model.provider}-key": key},\n  json=${body},\n)`;
-  }, [payload, requestTab, mode, model, tag, input, submitted]);
+  }, [payload, requestTab, mode, model, tag, deferredInput, submitted]);
 
   const reset = () => {
     setMemoryMode('agentic');
@@ -617,8 +623,8 @@ export default function PlaygroundPage() {
         </p>
       </div>
 
-      <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_300px] max-xl:auto-rows-max gap-3 overflow-y-auto xl:overflow-hidden">
-        <section className="xl:min-h-0 xl:h-full rounded-2xl border border-white/[0.07] bg-[#111113] flex flex-col overflow-hidden">
+      <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_300px] grid-rows-[minmax(0,1fr)_auto] xl:grid-rows-1 gap-2 xl:gap-3 overflow-hidden">
+        <section className="min-h-0 h-full rounded-2xl border border-white/[0.07] bg-[#111113] flex flex-col overflow-hidden">
           <div className="flex flex-col gap-2 px-3 sm:px-4 pt-3 pb-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex rounded-lg border border-white/[0.08] bg-[#0c0c0e] p-0.5">
@@ -762,7 +768,7 @@ export default function PlaygroundPage() {
               const node = event.currentTarget;
               stickRef.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
             }}
-            className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 flex flex-col"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 sm:px-6 flex flex-col"
           >
             {mode === 'search' ? (
               <div className="py-4 space-y-3">
@@ -1015,15 +1021,23 @@ export default function PlaygroundPage() {
           </div>
         </section>
 
-        <aside className="xl:min-h-0 rounded-2xl border border-white/[0.07] bg-[#111113] flex flex-col overflow-hidden">
-          <div className="flex items-center justify-between px-4 py-3">
-            <h2 className="text-[14.5px] font-medium text-white">Memory settings</h2>
-            <button onClick={reset} className="text-[12.5px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-1">
+        <aside className="xl:min-h-0 max-xl:max-h-[min(36vh,300px)] rounded-2xl border border-white/[0.07] bg-[#111113] flex flex-col overflow-hidden">
+          <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-2 min-h-11">
+            <button
+              type="button"
+              className="xl:pointer-events-none min-h-11 flex-1 flex items-center gap-2 text-left touch-manipulation"
+              aria-expanded={settingsOpen}
+              onClick={() => setSettingsOpen((open) => !open)}
+            >
+              <h2 className="text-[14.5px] font-medium text-white">Memory settings</h2>
+              <ChevronDown size={16} className={`xl:hidden text-zinc-400 transition-transform ${settingsOpen ? 'rotate-180' : ''}`} />
+            </button>
+            <button onClick={reset} className="text-[12.5px] text-zinc-500 hover:text-zinc-300 inline-flex items-center gap-1 min-h-11 px-2 touch-manipulation">
               Reset <RotateCcw size={12} />
             </button>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto px-4 pb-3">
+          <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pb-3 ${settingsOpen ? '' : 'max-xl:hidden'}`}>
             <p className="text-[10px] tracking-[0.14em] text-zinc-500 mb-2">MEMORY</p>
             <div className="mb-3">
               <p className="text-[12px] text-zinc-400 mb-1">Scope</p>
