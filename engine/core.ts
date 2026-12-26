@@ -205,6 +205,14 @@ export interface TeamMemberRec {
   lastActiveAt?: string;
 }
 
+export interface UserDirectoryRec {
+  uid: string;
+  email: string;
+  emailVerified?: boolean;
+  displayName?: string;
+  updatedAt: string;
+}
+
 export interface TeamInviteRec {
   id: string;
   teamId: string;
@@ -290,6 +298,7 @@ export interface EngineState {
   teams: TeamRec[];
   teamMembers: TeamMemberRec[];
   teamInvites: TeamInviteRec[];
+  userDirectory: UserDirectoryRec[];
   retentionPolicies: RetentionPolicyRec[];
   redactionPolicies: RedactionPolicyRec[];
   audit: AuditRec[];
@@ -321,6 +330,7 @@ function empty(): EngineState {
     teams: [],
     teamMembers: [],
     teamInvites: [],
+    userDirectory: [],
     retentionPolicies: [],
     redactionPolicies: [],
     audit: [],
@@ -804,6 +814,7 @@ function memorySignature(snapshot: EngineState) {
     oauthRefreshes: pick(snapshot.oauthRefreshes, (row) => row.hash),
     oauthClients: pick(snapshot.oauthClients, (row) => row.id),
     teamInvites: pick(snapshot.teamInvites, (row) => [row.id, row.status]),
+    userDirectory: pick(snapshot.userDirectory, (row) => [row.uid, row.email, row.emailVerified === true]),
     audit: pick(snapshot.audit, (row) => row.id),
     erasures: pick(snapshot.erasures, (row) => row.id),
     requests: pick(snapshot.requests, (row) => row.id),
@@ -845,6 +856,7 @@ export function mergeStoredState(local: Partial<EngineState>, remote: Partial<En
   merged.teams = indexRows(local.teams, remote.teams, (row) => row.id, localRev, remoteRev, tombs);
   merged.teamMembers = indexRows(local.teamMembers, remote.teamMembers, (row) => `${row.teamId}:${row.uid}`, localRev, remoteRev, tombs);
   merged.teamInvites = indexRows(local.teamInvites, remote.teamInvites, (row) => row.id, localRev, remoteRev, tombs);
+  merged.userDirectory = indexRows(local.userDirectory, remote.userDirectory, (row) => row.uid, localRev, remoteRev, tombs);
   merged.retentionPolicies = indexRows(local.retentionPolicies, remote.retentionPolicies, (row) => row.id, localRev, remoteRev, tombs);
   merged.redactionPolicies = indexRows(local.redactionPolicies, remote.redactionPolicies, (row) => row.tenantId, localRev, remoteRev, tombs);
   merged.audit = newest(indexRows(local.audit, remote.audit, (row) => row.id, localRev, remoteRev, tombs), 2000);
@@ -955,6 +967,7 @@ function shapeState() {
   state.teams = state.teams || [];
   state.teamMembers = state.teamMembers || [];
   state.teamInvites = state.teamInvites || [];
+  state.userDirectory = state.userDirectory || [];
   state.retentionPolicies = state.retentionPolicies || [];
   state.redactionPolicies = state.redactionPolicies || [];
   state.audit = state.audit || [];

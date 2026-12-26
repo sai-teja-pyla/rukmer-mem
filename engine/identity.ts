@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { findKey, touchKey } from './keys.js';
 import { sanitizeUid } from './tenancy.js';
 import { mcpUnauthorized } from './oauth.js';
+import { claimPendingInvites, noteUserIdentity } from './teams.js';
 
 export type MemoryUser = {
   uid: string;
@@ -189,6 +190,12 @@ export function memoryAuth(req: Request, res: Response, next: NextFunction) {
   void resolveIdentity(req)
     .then((user) => {
       req.memoryUser = user;
+      try {
+        noteUserIdentity(user);
+        if (!req.path.includes('/v4/teams/invites')) claimPendingInvites(user);
+      } catch {
+        /* directory updates must not block the request */
+      }
       next();
     })
     .catch((e) => {

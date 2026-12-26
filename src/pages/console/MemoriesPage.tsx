@@ -14,9 +14,16 @@ type Doc = {
   createdAt?: string;
   source?: string;
   containerTag?: string;
+  spaceLabel?: string;
   processingStatus?: string;
   memoryStatusReason?: string;
 };
+
+function docSpace(doc: Doc) {
+  if (doc.spaceLabel === 'Organization' || doc.spaceLabel === 'Personal') return doc.spaceLabel;
+  const tag = String(doc.containerTag || '');
+  return tag.startsWith('tm_') || tag.startsWith('org_') ? 'Organization' : 'Personal';
+}
 
 type Undo = { title: string; text: string; containerTag?: string };
 
@@ -30,7 +37,6 @@ function when(iso?: string) {
 export default function MemoriesPage() {
   const { homeTag = '', memoryScope = 'private' } = useOutletContext<{ homeTag?: string; memoryScope?: string }>();
   const writeTag = memoryScope === 'private' ? homeTag : undefined;
-  const spaceName = memoryScope === 'team' ? 'Organization' : 'Personal';
   const [docs, setDocs] = useState<Doc[]>([]);
   const [query, setQuery] = useState('');
   const [title, setTitle] = useState('');
@@ -44,7 +50,15 @@ export default function MemoriesPage() {
 
   const load = async () => {
     const data = await engine.listDocs(writeTag, memoryScope === 'all' ? 'all' : memoryScope);
-    setDocs(data.documents || []);
+    const rows = (data.documents || []) as Doc[];
+    setDocs(
+      rows.filter((doc) => {
+        const space = docSpace(doc);
+        if (memoryScope === 'private') return space === 'Personal';
+        if (memoryScope === 'team') return space === 'Organization';
+        return true;
+      })
+    );
   };
 
   useEffect(() => {
@@ -85,7 +99,7 @@ export default function MemoriesPage() {
       await engine.ingest({ title: title.trim() || 'Memory', text: body, source: 'memory', containerTag: writeTag, scope: memoryScope === 'team' ? 'team' : 'private' });
       setTitle('');
       setText('');
-      setStatus(`Saved to ${spaceName} memory`);
+      setStatus(`Saved to ${memoryScope === 'team' ? 'Organization' : 'Personal'} memory`);
       await load();
     } catch (err) {
       setStatus(err instanceof Error ? err.message : 'Could not save');
@@ -166,7 +180,7 @@ export default function MemoriesPage() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-[13.5px] text-zinc-100 break-words [overflow-wrap:anywhere]">{doc.title || 'Untitled memory'}</p>
-                      <p className="text-[11px] text-zinc-500">{spaceName}</p>
+                      <p className="text-[11px] text-zinc-500">{docSpace(doc)}</p>
                       <StatusBadge status={doc.processingStatus} reason={doc.memoryStatusReason} />
                       {doc.preview ? (
                         <p className="text-[12.5px] text-zinc-400 mt-1 max-h-14 overflow-hidden whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{doc.preview}</p>

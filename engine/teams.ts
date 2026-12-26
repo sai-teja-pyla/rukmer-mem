@@ -60,7 +60,7 @@ function memberView(teamId: string) {
     .map((row) => ({
       uid: row.uid,
       displayName: row.displayName && row.displayName !== row.uid ? row.displayName : '',
-      email: row.email || '',
+      email: row.email || (getState().userDirectory || []).find((item) => item.uid === row.uid)?.email || '',
       role: row.role,
       status: row.status || 'active',
       joinedAt: row.joinedAt,
@@ -256,6 +256,188 @@ function sameEmail(left: string, right: string) {
   return !!a && a === b;
 }
 
+export function normalizeEmail(value: string) {
+  return String(value || '').trim().toLowerCase();
+}
+
+export function parseInviteEmails(input: { email?: unknown; emails?: unknown }) {
+  const raw = [
+    ...(Array.isArray(input.emails) ? input.emails : []),
+    ...String(input.email || '')
+      .split(/[\s,;]+/)
+      .map((item) => item.trim()),
+  ];
+  const emails = [...new Set(raw.map((item) => normalizeEmail(String(item || ''))).filter(Boolean))];
+  return emails;
+}
+
+export function noteUserIdentity(user: { uid?: string; email?: string; emailVerified?: boolean; name?: string }) {
+  const uid = String(user.uid || '').trim();
+  const email = normalizeEmail(user.email || '');
+  if (!uid || !email) return;
+  const state = getState();
+  state.userDirectory = state.userDirectory || [];
+  const existing = state.userDirectory.find((row) => row.uid === uid);
+  const next = {
+    uid,
+    email,
+    emailVerified: user.emailVerified === true,
+    displayName: String(user.name || existing?.displayName || '').slice(0, 80) || undefined,
+    updatedAt: new Date().toISOString(),
+  };
+  if (existing) {
+    if (existing.email === next.email && existing.emailVerified === next.emailVerified && existing.displayName === next.displayName) return;
+    Object.assign(existing, next);
+  } else {
+    state.userDirectory.push(next);
+  }
+  for (const member of state.teamMembers) {
+    if (member.uid === uid && !member.email) member.email = email;
+  }
+  saveState();
+}
+
+export function findAccountByEmail(email: string) {
+  const needle = normalizeEmail(email);
+  if (!needle) return null;
+  const state = getState();
+  const directory = (state.userDirectory || []).find((row) => sameEmail(row.email, needle));
+  if (directory) return { uid: directory.uid, email: directory.email, emailVerified: directory.emailVerified === true, displayName: directory.displayName || '' };
+  const member = state.teamMembers.find((row) => sameEmail(row.email || '', needle) && row.uid && row.status !== 'removed');
+  if (member) return { uid: member.uid, email: needle, emailVerified: true, displayName: member.displayName || '' };
+  return null;
+}
+
+export async function lookupAccountByEmail(email: string) {
+  const local = findAccountByEmail(email);
+  if (local?.uid) return local;
+  const needle = normalizeEmail(email);
+  if (!needle) return null;
+  try {
+    const admin = (await import('firebase-admin')).default;
+    if (!admin.apps.length) {
+      const fs = await import('fs');
+      const path = await import('path');
+      if (fs.existsSync(path.join(process.cwd(), 'service-account.json'))) {
+        const cred = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'service-account.json'), 'utf8'));
+        admin.initializeApp({ credential: admin.credential.cert(cred) });
+      } else if (process.env.K_SERVICE || process.env.GOOGLE_APPLICATION_CREDENTIALS) {
+        admin.initializeApp();
+      } else {
+        return null;
+      }
+    }
+    const found = await Promise.race([
+      admin.auth().getUserByEmail(needle),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 4000)),
+    ]);
+    if (!found?.uid) return null;
+    noteUserIdentity({ uid: found.uid, email: found.email || needle, emailVerified: found.emailVerified === true, name: found.displayName || '' });
+    return { uid: found.uid, email: needle, emailVerified: found.emailVerified === true, displayName: found.displayName || '' };
+  } catch {
+    return null;
+  }
+}
+
+function generalTeamId(orgId: string) {
+  const team = getState().teams.find((row) => !row.archivedAt && (row.orgId === orgId || row.tenantId === orgId) && (row.kind === 'general' || !row.kind || row.slug === 'general'));
+  return team?.id || '';
+}
+
+export function syncOrgMembership(actor: string) {
+  const state = getState();
+  let changed = false;
+  for (const member of state.orgMembers) {
+    if (member.uid !== actor || member.status === 'removed') continue;
+    const teamId = generalTeamId(member.orgId);
+    if (!teamId) continue;
+    const existing = state.teamMembers.find((row) => row.teamId === teamId && row.uid === actor);
+    if (existing && existing.status !== 'removed') continue;
+    if (existing) {
+      existing.status = 'active';
+      existing.joinedAt = existing.joinedAt || new Date().toISOString();
+    } else {
+      state.teamMembers.push({
+        teamId,
+        uid: actor,
+        role: member.role === 'owner' || member.role === 'admin' ? member.role : 'member',
+        status: 'active',
+        joinedAt: new Date().toISOString(),
+      });
+    }
+    changed = true;
+  }
+  if (changed) saveState();
+}
+
+export function addExistingMember(
+  actor: string,
+  teamId: string,
+  invitee: { uid: string; email: string; displayName?: string },
+  role: 'admin' | 'member' = 'member'
+) {
+  const state = getState();
+  const team = state.teams.find((row) => row.id === teamId && !row.archivedAt);
+  const member = activeTeamMember(actor, teamId);
+  if (!team || !member || (member.role !== 'owner' && member.role !== 'admin')) {
+    throw Object.assign(new Error('Only an owner or admin can invite'), { status: 403 });
+  }
+  if (invitee.uid === actor) throw Object.assign(new Error('You cannot accept your own invite'), { status: 400 });
+  if (isTeamMember(invitee.uid, teamId)) {
+    return { added: true, joined: true, status: 'active' as const, email: invitee.email, uid: invitee.uid, teamName: team.name, alreadyMember: true };
+  }
+  const fakeInvite: TeamInviteRec = {
+    id: uid('inv'),
+    teamId,
+    orgId: team.orgId || team.tenantId,
+    createdBy: actor,
+    tokenHash: hashSecret(crypto.randomBytes(16).toString('hex')),
+    codeHash: hashSecret(crypto.randomBytes(8).toString('hex')),
+    role,
+    expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+    maxUses: 1,
+    uses: 0,
+    status: 'pending',
+    inviteeEmail: invitee.email,
+    inviteeUid: invitee.uid,
+    inviteeName: invitee.displayName,
+    createdAt: new Date().toISOString(),
+  };
+  const status = seatInvitee(fakeInvite, invitee.uid, invitee.displayName || '');
+  fakeInvite.status = 'confirmed';
+  state.teamInvites.push(fakeInvite);
+  audit({ actorId: actor, action: 'join', memoryId: teamId, tenantId: fakeInvite.orgId, detail: `member:${invitee.uid} result=${status}` });
+  saveState();
+  return { added: true, joined: status === 'active', status, email: invitee.email, uid: invitee.uid, teamName: team.name, id: fakeInvite.id };
+}
+
+export function claimPendingInvites(user: { uid?: string; email?: string; emailVerified?: boolean; name?: string }) {
+  const actor = String(user.uid || '').trim();
+  const email = normalizeEmail(user.email || '');
+  if (!actor || !email || user.emailVerified !== true) return [];
+  if (teamSasEnabled()) return [];
+  const joined: { teamId: string; status: string }[] = [];
+  for (const invite of getState().teamInvites) {
+    if (invite.status !== 'pending' || !inviteOpen(invite) || !sameEmail(invite.inviteeEmail || '', email)) continue;
+    if (invite.createdBy === actor) continue;
+    if (isTeamMember(actor, invite.teamId)) {
+      invite.status = 'confirmed';
+      invite.inviteeUid = actor;
+      continue;
+    }
+    try {
+      const status = seatInvitee(invite, actor, String(user.name || invite.inviteeName || ''));
+      audit({ actorId: actor, action: 'join', memoryId: invite.teamId, tenantId: invite.orgId, detail: `member:${actor} result=${status}` });
+      joined.push({ teamId: invite.teamId, status });
+    } catch {
+      /* already a member or invite no longer usable */
+    }
+  }
+  if (joined.length) saveState();
+  syncOrgMembership(actor);
+  return joined;
+}
+
 function inviteView(invite: TeamInviteRec) {
   const state = getState();
   const team = state.teams.find((row) => row.id === invite.teamId);
@@ -362,7 +544,12 @@ export function acceptInvite(actor: string, tokenOrCode: string, publicKey: stri
   }
   if (!emailVerified) throw Object.assign(new Error('Verify your email before accepting this invite'), { status: 403 });
   if (invite.createdBy === actor) throw Object.assign(new Error('You cannot accept your own invite'), { status: 400 });
-  if (isTeamMember(actor, invite.teamId)) throw Object.assign(new Error('Already a member'), { status: 400 });
+  if (isTeamMember(actor, invite.teamId)) {
+    invite.status = 'confirmed';
+    invite.inviteeUid = actor;
+    saveState();
+    return { ...inviteView(invite), joined: true, status: 'active', id: invite.id };
+  }
   if (invite.maxUses === 1 && invite.inviteeUid && invite.inviteeUid !== actor) throw Object.assign(new Error('Invite is not valid'), { status: 400 });
   if (displayName) invite.inviteeName = String(displayName).slice(0, 80);
   const view = inviteView(invite);
@@ -552,7 +739,13 @@ export function mountTeamRoutes(app: Express) {
   });
   app.get('/v4/teams', (req, res) => {
     try {
-      res.json(listMyTeams(uidOf(req)));
+      const actor = uidOf(req);
+      if (req.memoryUser) {
+        noteUserIdentity(req.memoryUser);
+        claimPendingInvites(req.memoryUser);
+        syncOrgMembership(actor);
+      }
+      res.json(listMyTeams(actor));
     } catch (e: any) {
       res.status(e.status || 500).json({ error: e.message || 'Could not list teams' });
     }
@@ -567,22 +760,41 @@ export function mountTeamRoutes(app: Express) {
   app.post('/v4/teams/:teamId/invites', async (req, res) => {
     try {
       const role = req.body?.role === 'admin' ? 'admin' : 'member';
-      const created = createInvite(uidOf(req), String(req.params.teamId || ''), role, {
-        publicKey: String(req.body?.publicKey || ''),
-        email: String(req.body?.email || ''),
-        multiUse: req.body?.multiUse === true,
-      });
-      let emailSent = false;
-      if (created.email) {
-        const sent = await sendTeamInviteEmail({
-          to: created.email,
-          teamName: created.teamName,
-          inviterName: created.inviterName,
-          inviteUrl: created.inviteUrl,
-        });
-        emailSent = !!sent.success;
+      const teamId = String(req.params.teamId || '');
+      const actor = uidOf(req);
+      const member = activeTeamMember(actor, teamId);
+      if (!member || (member.role !== 'owner' && member.role !== 'admin')) {
+        throw Object.assign(new Error('Only an owner or admin can invite'), { status: 403 });
       }
-      res.json({ ...created, emailSent });
+      const emails = parseInviteEmails({ email: req.body?.email, emails: req.body?.emails });
+      if (!emails.length) throw Object.assign(new Error('Email required'), { status: 400 });
+      const results = [];
+      for (const email of emails) {
+        const account = await lookupAccountByEmail(email);
+        if (account?.uid && account.emailVerified) {
+          const added = addExistingMember(uidOf(req), teamId, { uid: account.uid, email, displayName: account.displayName }, role);
+          results.push({ ...added, emailSent: false, inviteUrl: '' });
+          continue;
+        }
+        const created = createInvite(uidOf(req), teamId, role, {
+          publicKey: String(req.body?.publicKey || ''),
+          email,
+          multiUse: req.body?.multiUse === true,
+        });
+        let emailSent = false;
+        if (created.email) {
+          const sent = await sendTeamInviteEmail({
+            to: created.email,
+            teamName: created.teamName,
+            inviterName: created.inviterName,
+            inviteUrl: created.inviteUrl,
+          });
+          emailSent = !!sent.success;
+        }
+        results.push({ ...created, emailSent, status: 'pending', added: false });
+      }
+      const first = results[0] || {};
+      res.json({ ...first, results });
     } catch (e: any) {
       res.status(e.status || 500).json({ error: e.message || 'Could not create the invite' });
     }

@@ -39,7 +39,7 @@ import { CHATGPT_OPENAPI, handleMcp } from './mcp.js';
 import { MEMORY_PROTOCOL } from './protocol.js';
 import { memoryAuth } from './identity.js';
 import { canAccessTag, homeTag, resolveScopeTag } from './tenancy.js';
-import { readTagsFor } from './spaces.js';
+import { memorySpaceLabel, readTagsFor, resolveWriteTag } from './spaces.js';
 import { mountTeamRoutes } from './teams.js';
 import { addOrgMember, closeSession, createOrg, listOrgs, scopeTagsFor } from './scopes.js';
 import { importConnector } from './connectors.js';
@@ -119,10 +119,14 @@ function storeIsReady() {
   return memoryEngineReady() && !memoryStoreProblem();
 }
 
+function requestScope(req: Request) {
+  return String(req.body?.scope || req.query?.scope || req.headers['x-rukmer-scope'] || 'all');
+}
+
 function memoryScope(req: Request) {
   const uid = uidOf(req);
   const primary = tagOf(req);
-  const scope = String(req.body?.scope || req.query?.scope || req.headers['x-rukmer-scope'] || 'all');
+  const scope = requestScope(req);
   const teamId = String(req.body?.teamId || req.query?.teamId || '');
   const requested = Array.isArray(req.body?.containerTags) ? req.body.containerTags.map(String) : [];
   const tags = readTagsFor(uid, { scope, teamId, containerTag: primary, containerTags: requested });
@@ -154,6 +158,19 @@ function tagOf(req: Request) {
   const allowed = req.memoryUser?.via === 'apikey' ? req.memoryUser.containerTags : undefined;
   const raw = String(req.body?.containerTag || req.query.containerTag || req.headers['x-container-tag'] || (allowed?.length === 1 ? allowed[0] : ''));
   if (raw && allowed?.length && !allowed.includes(raw)) throw Object.assign(new Error('Tag is outside this key'), { status: 403 });
+  const scope = requestScope(req);
+  const sessionId = String(req.body?.sessionId || req.query.sessionId || '');
+  const agentId = String(req.body?.agentId || req.query.agentId || '');
+  if ((scope === 'team' || scope === 'org') && !sessionId && !agentId) {
+    const dest = resolveWriteTag(uid, 'team', raw);
+    if (!dest.tag) throw Object.assign(new Error('Join an organization to use Organization memory'), { status: 403 });
+    if (raw.startsWith('tm_') && canAccessTag(uid, raw)) {
+      assertKey(req, raw, false);
+      return raw;
+    }
+    assertKey(req, dest.tag, false);
+    return dest.tag;
+  }
   if (raw.startsWith('tm_')) {
     if (!canAccessTag(uid, raw)) throw Object.assign(new Error('Not a member of this team'), { status: 403 });
     assertKey(req, raw, false);
@@ -162,8 +179,8 @@ function tagOf(req: Request) {
   const tag = resolveScopeTag(uid, {
     containerTag: String(req.body?.containerTag || req.query.containerTag || req.headers['x-container-tag'] || ''),
     scope: String(req.body?.scope || req.query.scope || ''),
-    sessionId: String(req.body?.sessionId || req.query.sessionId || ''),
-    agentId: String(req.body?.agentId || req.query.agentId || ''),
+    sessionId,
+    agentId,
     orgId: String(req.body?.orgId || req.query.orgId || ''),
   });
   assertKey(req, tag, false);
@@ -395,7 +412,7 @@ export function mountMemoryEngine(app: Express) {
         task,
         deferExtract: true,
         actorId: uidOf(req),
-        visibility: req.body?.visibility || (req.body?.scope === 'team' ? 'team' : undefined),
+        visibility: req.body?.visibility || (req.body?.scope === 'team' || req.body?.scope === 'org' ? 'team' : undefined),
         teamId: req.body?.teamId,
         memoryKind: req.body?.memoryKind,
         sourceRef: req.body?.sourceRef,
@@ -471,7 +488,13 @@ export function mountMemoryEngine(app: Express) {
       const uid = uidOf(req);
       const explicit = String(req.body?.containerTag || req.query?.containerTag || req.headers['x-container-tag'] || '');
       const scoped = memoryScope(req);
-      const documents = explicit ? listDocuments(scoped.primary, uid) : scoped.tags.flatMap((tag) => listDocuments(tag, uid));
+      const scope = requestScope(req);
+      const sharedScope = scope === 'team' || scope === 'org';
+      const useExplicit = !!explicit && !(sharedScope && explicit.startsWith('u_')) && !(scope === 'private' && (explicit.startsWith('tm_') || explicit.startsWith('org_')));
+      const documents = (useExplicit ? listDocuments(scoped.primary, uid) : scoped.tags.flatMap((tag) => listDocuments(tag, uid))).map((doc) => ({
+        ...doc,
+        spaceLabel: memorySpaceLabel(String(doc.containerTag || '')),
+      }));
       const limit = Math.min(200, Math.max(1, Number(req.body?.limit || 50)));
       const page = pageByCursor(documents, String(req.body?.cursor || ''), limit);
       res.json({ documents: page.items, items: page.items, tags: listTags(uid), homeTag: homeTag(uid), nextCursor: page.nextCursor, hasMore: page.hasMore });
@@ -666,7 +689,8 @@ export function mountMemoryEngine(app: Express) {
         messages: req.body?.messages || [],
         title: req.body?.title,
         actorId: uidOf(req),
-        visibility: req.body?.visibility || (req.body?.scope === 'team' ? 'team' : undefined),
+        visibility: req.body?.visibility || (req.body?.scope === 'team' || req.body?.scope === 'org' ? 'team' : undefined),
+        scope: req.body?.scope === 'team' || req.body?.scope === 'org' ? 'team' : undefined,
         teamId: req.body?.teamId,
       });
       res.json(out);

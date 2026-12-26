@@ -43,7 +43,7 @@ export function allowsTag(tag: string, opts: BuildOpts = {}) {
   const kind = spaceKindOf(value)
   const scope = opts.memoryScope || 'all'
   if (scope === 'private' && (kind === 'team' || kind === 'organization')) return false
-  if (scope === 'team' && kind !== 'team') return false
+  if (scope === 'team' && kind !== 'team' && kind !== 'organization') return false
   const space = opts.space && opts.space !== 'all' ? opts.space : ''
   if (space && value !== space) return false
   return true

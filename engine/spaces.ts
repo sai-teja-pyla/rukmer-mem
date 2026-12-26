@@ -16,6 +16,11 @@ function teamTag(teamId: string) {
   return `tm_${teamId}`;
 }
 
+export function isSharedTag(tag: string) {
+  const value = String(tag || '');
+  return value.startsWith('tm_') || value.startsWith('org_');
+}
+
 export function readableSpaces(actor: string): ReadableSpace[] {
   const state = getState();
   const spaces: ReadableSpace[] = [{ tag: homeTag(actor), kind: 'private', name: 'Private' }];
@@ -45,6 +50,16 @@ export function readableSpaces(actor: string): ReadableSpace[] {
   return spaces;
 }
 
+function sharedSpaces(actor: string) {
+  return readableSpaces(actor).filter((space) => space.kind === 'team' || space.kind === 'org');
+}
+
+function generalTeamForOrg(actor: string, orgId: string) {
+  return readableSpaces(actor).find(
+    (space) => space.kind === 'team' && space.orgId === orgId && (!space.teamId || getState().teams.find((team) => team.id === space.teamId)?.kind !== 'custom')
+  );
+}
+
 export function spaceTagsFor(actor: string, scope: SpaceScope = 'all', teamId?: string) {
   const spaces = readableSpaces(actor);
   if (teamId) {
@@ -54,7 +69,7 @@ export function spaceTagsFor(actor: string, scope: SpaceScope = 'all', teamId?: 
     return [team.tag];
   }
   if (scope === 'private') return spaces.filter((space) => space.kind === 'private').map((space) => space.tag);
-  if (scope === 'team') return spaces.filter((space) => space.kind === 'team').map((space) => space.tag);
+  if (scope === 'team') return sharedSpaces(actor).map((space) => space.tag);
   return spaces.map((space) => space.tag);
 }
 
@@ -63,20 +78,21 @@ export function readTagsFor(
   actor: string,
   input: { scope?: string; teamId?: string; containerTag?: string; containerTags?: string[] }
 ) {
-  const scope: SpaceScope = input.scope === 'private' || input.scope === 'team' ? input.scope : 'all';
+  const scope: SpaceScope = input.scope === 'private' || input.scope === 'team' || input.scope === 'org' ? (input.scope === 'org' ? 'team' : input.scope) : 'all';
   const requested = [input.containerTag, ...(input.containerTags || [])].map((tag) => String(tag || '').trim()).filter(Boolean);
   const owned = requested.filter((tag) => ownsTag(actor, tag));
   if (scope === 'private') return owned.length ? owned : spaceTagsFor(actor, 'private');
   if (scope === 'team') return spaceTagsFor(actor, 'team', input.teamId || undefined);
   const teams = spaceTagsFor(actor, 'team');
-  const orgs = readableSpaces(actor).filter((space) => space.kind === 'org').map((space) => space.tag);
   const priv = owned.length ? owned : spaceTagsFor(actor, 'private');
-  return [...new Set([...priv, ...teams, ...orgs])];
+  return [...new Set([...priv, ...teams])];
 }
 
 /**
  * Where a save in the selected scope is stored.
  * Organization scope never falls back to the personal home tag.
+ * An org tag is stored on that organization's general team brain so every
+ * Organization read, list, and search looks in the same place.
  */
 export function resolveWriteTag(actor: string, scope: string, requested?: string) {
   const spaces = readableSpaces(actor);
@@ -87,7 +103,11 @@ export function resolveWriteTag(actor: string, scope: string, requested?: string
     return { tag: privateHit || ownsTag(actor, asked) ? asked : homeTag(actor), teamId: undefined as string | undefined, kind: 'private' as const };
   }
   const allowed = spaces.filter((space) => space.kind === 'team' || space.kind === 'org');
-  const chosen = allowed.find((space) => space.tag === asked) || allowed.find((space) => space.kind === 'team') || allowed[0];
+  let chosen = allowed.find((space) => space.tag === asked) || allowed.find((space) => space.kind === 'team') || allowed[0];
+  if (chosen?.kind === 'org' && chosen.orgId) {
+    const team = generalTeamForOrg(actor, chosen.orgId);
+    if (team) chosen = team;
+  }
   if (!chosen) return { tag: '', teamId: undefined as string | undefined, kind: 'team' as const };
   return {
     tag: chosen.tag,
@@ -99,6 +119,10 @@ export function resolveWriteTag(actor: string, scope: string, requested?: string
 /** Label shown after a save. Shared spaces are Organization, never Personal. */
 export function spaceSaveLabel(actor: string, tag: string) {
   const space = readableSpaces(actor).find((row) => row.tag === tag);
-  if (!space || space.kind === 'private' || !tag) return 'Personal';
+  if (!space || space.kind === 'private' || !tag) return isSharedTag(tag) ? 'Organization' : 'Personal';
   return 'Organization';
+}
+
+export function memorySpaceLabel(tag: string) {
+  return isSharedTag(tag) ? 'Organization' : 'Personal';
 }

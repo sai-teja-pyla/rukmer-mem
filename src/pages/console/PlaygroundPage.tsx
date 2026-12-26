@@ -375,7 +375,7 @@ export default function PlaygroundPage() {
     if (memoryScope === 'team') {
       setTag((cur) => {
         if (cur.startsWith('tm_') || cur.startsWith('org_')) return cur;
-        return tagOptions.find((item) => item.startsWith('tm_') || item.startsWith('org_')) || cur;
+        return tagOptions.find((item) => item.startsWith('tm_')) || tagOptions.find((item) => item.startsWith('org_')) || cur;
       });
       return;
     }

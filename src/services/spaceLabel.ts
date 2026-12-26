@@ -6,7 +6,6 @@ export function spaceLabel(tag: string, opts?: { homeTag?: string; teams?: Space
   if ((opts?.homeTag && raw === opts.homeTag) || raw.startsWith('u_')) return { label: 'Personal', raw };
   const team = (opts?.teams || []).find((item) => item.tag === raw || (item.id && (raw === `tm_${item.id}` || raw.endsWith(item.id))));
   if (team?.name) return { label: team.name, raw };
-  if (raw.startsWith('tm_')) return { label: 'Team', raw };
-  if (raw.startsWith('org_')) return { label: 'Organization', raw };
+  if (raw.startsWith('tm_') || raw.startsWith('org_')) return { label: 'Organization', raw };
   return { label: raw, raw };
 }

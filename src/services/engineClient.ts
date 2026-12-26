@@ -57,7 +57,7 @@ export const engine = {
   ingest: (body: any) => req('/v3/documents', { method: 'POST', body: JSON.stringify(body) }),
   ingestBatch: (body: any) => req('/v3/documents/batch', { method: 'POST', body: JSON.stringify(body) }),
   listDocs: (containerTag?: string, scope?: string) =>
-    req('/v3/documents/list', { method: 'POST', body: JSON.stringify({ containerTag, scope }) }),
+    req('/v3/documents/list', { method: 'POST', body: JSON.stringify({ containerTag, scope, limit: 200 }) }),
   forget: (id: string) => req('/v4/memories', { method: 'DELETE', body: JSON.stringify({ id }) }),
   governance: () => req('/v4/governance'),
   setRetention: (body: { ttlDays: number; memoryKind?: string; action?: string; tenantId?: string }) =>
@@ -119,7 +119,7 @@ export const engine = {
     req('/v4/teams/bootstrap', { method: 'POST', body: JSON.stringify({ orgName, displayName }) }),
   createTeamSpace: (orgId: string, slug: string, name?: string) =>
     req('/v4/teams/spaces', { method: 'POST', body: JSON.stringify({ orgId, slug, name }) }),
-  createInvite: (teamId: string, role = 'member', options?: { email?: string; multiUse?: boolean; publicKey?: string }) =>
+  createInvite: (teamId: string, role = 'member', options?: { email?: string; emails?: string[]; multiUse?: boolean; publicKey?: string }) =>
     req(`/v4/teams/${encodeURIComponent(teamId)}/invites`, { method: 'POST', body: JSON.stringify({ role, ...options }) }),
   previewInvite: (token: string) => req('/v4/teams/invites/preview', { method: 'POST', body: JSON.stringify({ token }) }),
   inboxInvites: () => req('/v4/teams/invites/inbox'),

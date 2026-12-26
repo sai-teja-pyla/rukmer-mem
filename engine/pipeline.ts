@@ -163,6 +163,14 @@ export async function ingestDocument(input: {
   let tag = input.containerTag;
   if (!tag) throw new Error('containerTag required');
   const actorId = input.actorId || uidFromTag(tag);
+  if (actorId && (input.visibility === 'team' || input.visibility === 'org')) {
+    const dest = resolveWriteTag(actorId, 'team', tag);
+    if (dest.tag) {
+      tag = dest.tag;
+      input.teamId = dest.teamId || input.teamId;
+      if (dest.kind === 'team') input.visibility = 'team';
+    }
+  }
   const gov = actorId
     ? assignGovernance({
         actorId,
@@ -1090,6 +1098,7 @@ export async function chatWithMemory(
       source: opts.source && !/-router$/.test(opts.source) ? opts.source : 'conversation',
       messages: [...prior, { role: 'user', content: query }],
       actorId: opts.actorId,
+      scope: tag.startsWith('tm_') || tag.startsWith('org_') ? 'team' : undefined,
     }).catch(() => undefined);
   }
   return { answer, retrieved, injection: mem.injection, graph: graphPayload(tag, opts.actorId) };
@@ -1119,7 +1128,7 @@ function summarizeTag(tag: string, uid?: string) {
 export function listTags(uid?: string, scope: 'all' | 'private' | 'team' = 'all') {
   const state = getState();
   const spaces = uid ? readableSpaces(uid) : [];
-  const scoped = spaces.filter((space) => scope === 'all' || (scope === 'private' ? space.kind === 'private' : space.kind === 'team'));
+  const scoped = spaces.filter((space) => scope === 'all' || (scope === 'private' ? space.kind === 'private' : space.kind === 'team' || space.kind === 'org'));
   const allowed = new Set(scoped.map((space) => space.tag));
   const visible = (tag: string) => {
     if (!uid) return true;
@@ -1137,6 +1146,10 @@ export function listTags(uid?: string, scope: 'all' | 'private' | 'team' = 'all'
   if (uid && scope !== 'team') {
     const home = homeTag(uid);
     if (!rows.some((r) => r.tag === home)) rows.unshift({ tag: home, documents: 0, memories: 0, activity: undefined, browserItems: 0, sites: [] });
+  }
+  if (uid && (scope === 'team' || scope === 'all')) {
+    const teamOrgIds = new Set(spaces.filter((space) => space.kind === 'team' && space.orgId).map((space) => space.orgId));
+    return rows.filter((row) => !(row.tag.startsWith('org_') && teamOrgIds.has(row.tag) && !row.documents && !row.memories));
   }
   return rows;
 }
@@ -1299,7 +1312,7 @@ function addedAt(facts: { recordedAt?: string; updatedAt?: string; validFrom?: s
 export function graphPayload(containerTag?: string | null, uid?: string, scope: 'all' | 'private' | 'team' = 'all') {
   const state = getState();
   const tags = new Set<string>();
-  const spaceOk = (kind: string) => scope === 'all' || (scope === 'private' ? kind === 'private' : kind === 'team');
+  const spaceOk = (kind: string) => scope === 'all' || (scope === 'private' ? kind === 'private' : kind === 'team' || kind === 'org');
   const kindOf = (tag: string) => (tag.startsWith('tm_') ? 'team' : tag.startsWith('org_') ? 'org' : 'private');
   if (containerTag) {
     if ((!uid || canAccessTag(uid, containerTag)) && spaceOk(kindOf(containerTag))) tags.add(containerTag);
