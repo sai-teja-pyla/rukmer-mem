@@ -1,11 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { useNavigate } from 'react-router-dom';
 import { Search, ChevronRight, Copy, Check, ExternalLink } from 'lucide-react';
 import { PageHeader, DocLink, Panel, GhostButton, PrimaryButton } from '../../components/console/ui';
 import {
   clearStoredConnectorFlags,
-  mcpUrlWithKey,
+  mcpUrl,
   openApiUrl,
   type AiAppId,
 } from '../../services/aiConnectors';
@@ -96,7 +96,7 @@ const AI_APPS: {
     steps: [
       'Open Claude → Settings → Connectors → Add custom connector.',
       'Paste the Rukmer MCP URL. Claude starts Rukmer OAuth in the browser — Allow.',
-      'If OAuth is blocked, paste a Rukmer API key as ?api_key= on the same URL.',
+      'Sign in to Rukmer in the browser and click Allow. Do not paste an API key into the URL.',
     ],
   },
   {
@@ -131,7 +131,7 @@ const AI_APPS: {
     connectHint: 'Copy the MCP URL, then add a custom MCP server in Grok and sign in to Rukmer.',
     steps: [
       'Open grok.com → Connectors and add a custom MCP server.',
-      'Paste the Rukmer MCP URL and complete Rukmer OAuth, or append ?api_key=.',
+      'Paste the Rukmer MCP URL, sign in, and click Allow.',
       'Grok then calls Rukmer tools in new chats. Past grok.com threads stay on X.',
     ],
   },
@@ -203,15 +203,12 @@ export default function ConnectorsPage() {
   const [copied, setCopied] = useState<string | null>(null);
   const [connected, setConnected] = useState<AiAppId[]>([]);
   const [askOpen, setAskOpen] = useState(false);
-  const [key, setKey] = useState('');
-  const [readyKey, setReadyKey] = useState('');
   const [busyApp, setBusyApp] = useState<AiAppId | null>(null);
   const [connectNote, setConnectNote] = useState('');
   const [importProvider, setImportProvider] = useState<'github' | 'notion' | 's3' | 'web'>('web');
   const [importValue, setImportValue] = useState('');
   const [importStatus, setImportStatus] = useState('');
-  const liveKey = readyKey || key;
-  const keyed = mcpUrlWithKey(liveKey);
+  const liveMcp = mcpUrl();
   const spec = openApiUrl();
 
   const refreshConnected = async () => {
@@ -227,11 +224,6 @@ export default function ConnectorsPage() {
   };
 
   useEffect(() => {
-    const saved = sessionStorage.getItem('rukmer.mcpKey') || '';
-    if (saved.startsWith('rk_live_')) {
-      setReadyKey(saved);
-      setKey(saved);
-    }
     void refreshConnected();
     const onFocus = () => void refreshConnected();
     window.addEventListener('focus', onFocus);
@@ -252,37 +244,14 @@ export default function ConnectorsPage() {
     setTimeout(() => setCopied(null), 1400);
   };
 
-  const ensureKey = async () => {
-    if (liveKey.startsWith('rk_live_')) return liveKey;
-    const rec = await engine.createKey('Chat app connector');
-    const secret = String(rec.secret || '');
-    if (!secret.startsWith('rk_live_')) throw new Error('Could not create a Rukmer key');
-    setReadyKey(secret);
-    setKey(secret);
-    sessionStorage.setItem('rukmer.mcpKey', secret);
-    return secret;
-  };
-
   const connectApp = async (app: (typeof AI_APPS)[number]) => {
     if (app.comingSoon) return;
     setBusyApp(app.id);
     setConnectNote('');
     try {
-      const secret = await ensureKey();
-      const withKey = mcpUrlWithKey(secret);
-      if (app.id === 'gemini') {
-        const cmd = `gemini mcp add rukmer ${withKey}`;
-        await copy('gemini-cmd', cmd);
-        setConnectNote('Copied the Gemini command. Paste it in a terminal, then mark this connected.');
-      } else if (app.id === 'chatgpt') {
-        await copy('chatgpt-mcp', withKey);
-        window.open(app.open, '_blank', 'noreferrer');
-        setConnectNote('Copied the MCP URL and opened ChatGPT. This stays Off until you Allow Rukmer.');
-      } else {
-        await copy(`${app.id}-mcp`, withKey);
-        window.open(app.open, '_blank', 'noreferrer');
-        setConnectNote(`Copied the MCP URL and opened ${app.name}. This stays Off until you Allow Rukmer.`);
-      }
+      await copy(`${app.id}-mcp`, liveMcp);
+      window.open(app.open, '_blank', 'noreferrer');
+      setConnectNote(`Copied the MCP URL and opened ${app.name}. Paste the URL, sign in to Rukmer, and click Allow.`);
       await refreshConnected();
     } catch (err: any) {
       setConnectNote(err.message || 'Could not start the connection');
@@ -328,24 +297,17 @@ export default function ConnectorsPage() {
       <Panel className="mb-4 p-4 text-[13px] text-zinc-400 leading-relaxed space-y-2">
         <p className="text-zinc-200">You do not paste ChatGPT, Gemini, Claude, or Grok API keys.</p>
         <p>
-          Those apps connect with <span className="text-zinc-300">Rukmer OAuth</span> or a{' '}
-          <span className="text-zinc-300">Rukmer API key</span>. They still cannot export old chat history.
+          Those apps connect with <span className="text-zinc-300">Rukmer OAuth</span>. Paste the MCP URL, sign in, and click Allow. They still cannot export old chat history.
         </p>
         <div className="flex flex-col sm:flex-row gap-2 pt-1">
-          <input
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-            placeholder="Optional rk_live_ key, or click Connect on an app to mint one"
-            className="flex-1 h-9 px-3 rounded-lg border border-white/[0.08] bg-[#0c0c0e] text-[12px] font-mono outline-none"
-          />
+          <p className="flex-1 h-9 px-3 rounded-lg border border-white/[0.08] bg-[#0c0c0e] text-[12px] font-mono text-zinc-300 flex items-center truncate">{liveMcp}</p>
           <button
-            onClick={() => copy('mcpk', keyed)}
+            onClick={() => copy('mcpk', liveMcp)}
             className="h-9 px-3 rounded-lg border border-white/[0.08] text-[12px] text-zinc-300 inline-flex items-center gap-1"
           >
             {copied === 'mcpk' ? <Check size={12} /> : <Copy size={12} />} Copy MCP URL
           </button>
         </div>
-        <p className="text-[11px] font-mono text-zinc-500 break-all">{keyed}</p>
         {connectNote && (
           <p className="text-[12px] text-emerald-400" role="status">
             {connectNote}
@@ -414,7 +376,7 @@ export default function ConnectorsPage() {
                   )}
                   {!app.comingSoon && (
                   <button
-                    onClick={() => copy(`${app.id}-url`, keyed)}
+                    onClick={() => copy(`${app.id}-url`, liveMcp)}
                     className="h-8 px-3 rounded-lg border border-white/[0.08] text-[12px] text-zinc-300 inline-flex items-center gap-1"
                   >
                     {copied === `${app.id}-url` || copied === `${app.id}-mcp` || copied === 'gemini-cmd' ? <Check size={12} /> : <Copy size={12} />}

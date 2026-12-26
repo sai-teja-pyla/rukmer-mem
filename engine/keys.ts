@@ -63,6 +63,7 @@ function asRec(hash: string, data: Partial<ApiKeyRec>): ApiKeyRec {
     teamId: data.teamId,
     readOnly: data.readOnly === true,
     containerTags: Array.isArray(data.containerTags) ? data.containerTags.map(String) : undefined,
+    expiresAt: data.expiresAt ? String(data.expiresAt) : null,
   };
 }
 
@@ -87,24 +88,33 @@ export async function rememberKey(rec: ApiKeyRec) {
     teamId: rec.teamId || '',
     readOnly: rec.readOnly === true,
     containerTags: rec.containerTags || [],
+    expiresAt: rec.expiresAt || '',
   });
 }
 
-export async function findKey(secretOrHash: string) {
+export function keyExpired(rec: { expiresAt?: string | null } | null | undefined) {
+  if (!rec?.expiresAt) return false;
+  const at = Date.parse(rec.expiresAt);
+  return Number.isFinite(at) && at <= Date.now();
+}
+
+export async function findKey(secretOrHash: string, opts: { allowExpired?: boolean } = {}) {
   const hash = secretOrHash.startsWith('rk_live_') ? sha(secretOrHash.trim()) : secretOrHash;
+  const usable = (rec: ApiKeyRec | null | undefined) => !!rec && (opts.allowExpired || !keyExpired(rec));
   const local = getState().apiKeys.find((k) => k.hash === hash);
-  if (local) return local;
+  if (local) return usable(local) ? local : null;
   const firestore = await db();
   if (firestore) {
     const snap = await firestore.collection(COLLECTION).doc(hash).get();
     if (snap.exists) {
       const rec = asRec(hash, snap.data() || {});
       cache(rec);
-      return rec;
+      return usable(rec) ? rec : null;
     }
   }
   await mergeRemoteApiKeys();
-  return getState().apiKeys.find((k) => k.hash === hash);
+  const remote = getState().apiKeys.find((k) => k.hash === hash);
+  return usable(remote) ? remote! : null;
 }
 
 export async function keysFor(uid: string) {
