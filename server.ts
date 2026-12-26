@@ -1938,6 +1938,18 @@ app.get('/api/debug/pinecone-check', hideUnlessDebug, async (req: any, res: any)
 });
 
 
+const LEGAL_PAGES: Record<string, string> = {
+    '/support': 'support.html',
+    '/privacy': 'privacy.html',
+    '/terms': 'terms.html',
+};
+
+app.get(['/support', '/privacy', '/terms'], (req: any, res: any): void => {
+    const file = LEGAL_PAGES[req.path];
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.sendFile(path.join(process.cwd(), 'dist', file));
+});
+
 app.get('/{*any}', (req: any, res: any): void => {
     if (req.path.startsWith('/api') || req.path.startsWith('/v3') || req.path.startsWith('/v4') || req.path.startsWith('/v1') || req.path.startsWith('/mcp') || req.path.startsWith('/oauth') || req.path.startsWith('/.well-known') || req.path === '/health') {
       return res.status(404).json({ error: 'API route not found' });
