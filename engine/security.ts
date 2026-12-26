@@ -7,6 +7,17 @@ import crypto from 'crypto';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { encryptionAtRest, encryptionWarning } from './core.js';
 
+function mcpBrowserOrigin(origin: string) {
+  try {
+    const host = new URL(origin).hostname.toLowerCase();
+    return ['chatgpt.com', 'chat.openai.com', 'openai.com', 'claude.ai', 'claude.com', 'anthropic.com', 'grok.com', 'x.ai', 'cursor.com', 'cursor.sh'].some(
+      (root) => host === root || host.endsWith('.' + root)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export const ALLOWED_ORIGINS = [
   'http://localhost:5173',
   'http://127.0.0.1:5173',
@@ -76,16 +87,21 @@ export function securityMiddleware(req: Request, res: Response, next: NextFuncti
     return res.redirect(308, `https://${host}${req.originalUrl}`);
   }
   const origin = String(req.headers.origin || '');
+  const mcpPath = req.path === '/mcp' || req.path.startsWith('/mcp/') || req.path.startsWith('/oauth') || req.path.includes('/.well-known/');
   if (origin && ALLOWED_ORIGINS.includes(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Credentials', 'true');
+  } else if (origin && mcpPath && mcpBrowserOrigin(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   res.setHeader(
     'Access-Control-Allow-Headers',
-    'Origin, X-Requested-With, Content-Type, Accept, Authorization, x-container-tag, x-rukmer-key, x-api-key, x-goog-resumable'
+    'Origin, X-Requested-With, Content-Type, Accept, Authorization, x-container-tag, x-rukmer-key, x-api-key, x-goog-resumable, mcp-session-id, mcp-protocol-version, last-event-id'
   );
+  res.setHeader('Access-Control-Expose-Headers', 'WWW-Authenticate, mcp-session-id, mcp-protocol-version');
   if (req.method === 'OPTIONS') return res.status(204).end();
   next();
 }

@@ -56,12 +56,14 @@ check('stable sort ignores score', ordered.map((row) => row.id).join(',') === 'a
 
 const redirect = 'http://127.0.0.1:9/callback';
 const registered = await hit('POST', '/oauth/register', { redirect_uris: [redirect] });
+const verifier = 'tier1-verifier-value';
+const challenge = (await import('crypto')).createHash('sha256').update(verifier).digest('base64url');
 const code = await hit('POST', '/oauth/code', {
   client_id: registered.json.client_id,
   redirect_uri: redirect,
   state: 'abc',
-  code_challenge: 'plain-verifier',
-  code_challenge_method: 'PLAIN',
+  code_challenge: challenge,
+  code_challenge_method: 'S256',
   connector: 'cursor',
   scope: 'memory:read',
   containerTags: ['u_tier1'],
@@ -70,7 +72,7 @@ const token = await hit('POST', '/oauth/token', {
   grant_type: 'authorization_code',
   code: code.json.code,
   redirect_uri: redirect,
-  code_verifier: 'plain-verifier',
+  code_verifier: verifier,
 });
 check('token is read-only and refreshable', token.status === 200 && String(token.json.access_token || '').startsWith('rk_live_') && token.json.scope === 'memory:read' && !!token.json.refresh_token);
 const agents = await hit('GET', '/v4/agents');
@@ -97,8 +99,8 @@ const outsider = await hit('POST', '/v3/documents', { text: 'Private Lisbon draw
 const scopedCode = await hit('POST', '/oauth/code', {
   client_id: registered.json.client_id,
   redirect_uri: redirect,
-  code_challenge: 'tag-verifier',
-  code_challenge_method: 'PLAIN',
+  code_challenge: (await import('crypto')).createHash('sha256').update('tag-verifier').digest('base64url'),
+  code_challenge_method: 'S256',
   connector: 'cli',
   containerTags: ['u_tier1'],
 });
