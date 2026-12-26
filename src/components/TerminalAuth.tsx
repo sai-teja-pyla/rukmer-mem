@@ -201,6 +201,7 @@ export default function TerminalAuth({
         <div className="flex justify-center gap-6 mb-2">
           <a href="/terms.html" className="hover:text-black">Terms</a>
           <a href="/privacy.html" className="hover:text-black">Privacy</a>
+          <a href="/support.html" className="hover:text-black">Support</a>
           <a href="/cookies.html" className="hover:text-black">Cookies</a>
         </div>
         <div>&copy; 2026 Rukmer Inc.</div>
