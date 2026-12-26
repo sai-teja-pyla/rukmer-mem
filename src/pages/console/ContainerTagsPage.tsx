@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import { PageHeader, DocLink, Panel, EmptyState, TableHead } from '../../components/console/ui';
@@ -8,11 +8,15 @@ import { ScopeFilter, type MemoryScope } from '../../components/console/ScopeFil
 import { ContainerTagsStatus, TagRows, resourceView, type TagRow } from './memoryStates';
 
 export default function ContainerTagsPage() {
-  const ctx = useOutletContext<{ memoryScope?: MemoryScope; setMemoryScope?: (scope: MemoryScope) => void }>();
+  const ctx = useOutletContext<{ memoryScope?: MemoryScope; setMemoryScope?: (scope: MemoryScope) => void; homeTag?: string }>();
   const memoryScope = ctx?.memoryScope || 'all';
   const [q, setQ] = useState('');
   const [kind, setKind] = useState<'all' | 'documents' | 'memories'>('all');
+  const [teams, setTeams] = useState<{ id?: string; name?: string; tag?: string }[]>([]);
   const resource = useMemoryResource(() => engine.tags(memoryScope) as Promise<{ tags?: TagRow[] }>, { reloadKey: memoryScope });
+  useEffect(() => {
+    void engine.teams().then((out) => setTeams(out.teams || [])).catch(() => setTeams([]));
+  }, []);
   const tags = resource.data?.tags || [];
   const view = resourceView(resource.phase, tags.length);
 
@@ -53,11 +57,11 @@ export default function ContainerTagsPage() {
       <Panel>
         <TableHead cols={['CONTAINER TAG', 'DOCUMENTS', 'MEMORIES', 'ACTIVITY']} />
         {view === 'ready' && filtered.length > 0 ? (
-          <TagRows tags={filtered} />
+          <TagRows tags={filtered} homeTag={ctx?.homeTag} teams={teams} />
         ) : view === 'ready' || (view === 'empty' && memoryScope !== 'all') ? (
           <EmptyState
             icon={<Search size={18} />}
-            title={memoryScope === 'team' ? 'No team tags' : memoryScope === 'private' ? 'No private tags' : 'No tags match'}
+            title={memoryScope === 'team' ? 'No organization tags' : memoryScope === 'private' ? 'No private tags' : 'No tags match'}
             body={memoryScope === 'all' ? 'Try a different search or filter.' : 'This scope has no container tags.'}
           />
         ) : (

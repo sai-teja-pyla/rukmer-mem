@@ -5,10 +5,10 @@ import { PageHeader, DocLink, Panel, Row, Toggle, PrimaryButton, GhostButton, Co
 import type { UserProfile } from '../../types';
 import { loadProviderKeys, saveProviderKeys, type ProviderKeys } from '../../services/providerKeys';
 import { engine } from '../../services/engineClient';
-import { spaceLabel } from '../../services/spaceLabel';
 import { auth } from '../../firebase';
 import { signOut } from 'firebase/auth';
 import { useUserSettings } from '../../hooks/useUserSettings';
+import { withTimeout } from '../../hooks/useMemoryResource';
 
 type Ctx = { user: UserProfile; displayName: string; homeTag?: string };
 
@@ -176,10 +176,13 @@ export function TeamSettingsPage() {
   const [teamId, setTeamId] = useState('');
   const [teamName, setTeamName] = useState('');
   const [email, setEmail] = useState('');
+  const [role, setRole] = useState<'member' | 'admin'>('member');
+  const [inviteLinks, setInviteLinks] = useState<Record<string, string>>({});
+  const [inviteNote, setInviteNote] = useState('');
+  const [inviting, setInviting] = useState(false);
   const suggested = `${displayName || 'My'}'s team`;
   const load = () => {
-    engine
-      .teams()
+    withTimeout(engine.teams())
       .then((out) => {
         setData(out);
         setTeamId((cur) => cur || out.teams?.[0]?.id || '');
@@ -205,19 +208,38 @@ export function TeamSettingsPage() {
     }
   };
   const inviteByEmail = async () => {
-    if (!team) return;
-    const addresses = email.split(/[\s,;]+/).map((item) => item.trim()).filter(Boolean);
+    if (!team || inviting) return;
+    const addresses = email.split(/[\s,;]+/).map((item) => item.trim().toLowerCase()).filter(Boolean);
     if (!addresses.length) return;
     setError('');
+    setInviteNote('');
+    setInviting(true);
     try {
-      for (const address of addresses) {
-        await engine.createInvite(team.id, 'member', { email: address });
+      const out = await engine.createInvite(team.id, role, { emails: addresses, email: addresses.join(',') });
+      const results = Array.isArray(out.results) ? out.results : [out];
+      const links: Record<string, string> = { ...inviteLinks };
+      let added = 0;
+      let invited = 0;
+      for (const row of results) {
+        if (row?.inviteUrl && row?.email) links[String(row.email).toLowerCase()] = String(row.inviteUrl);
+        if (row?.added || row?.joined) added += 1;
+        else invited += 1;
       }
+      setInviteLinks(links);
       setEmail('');
+      setInviteNote(
+        added && invited
+          ? `Added ${added} teammate${added === 1 ? '' : 's'} and sent ${invited} invite${invited === 1 ? '' : 's'}.`
+          : added
+            ? `Added ${added} teammate${added === 1 ? '' : 's'} who already ${added === 1 ? 'has' : 'have'} an account.`
+            : `Invite${invited === 1 ? '' : 's'} ready. Copy the link if email does not arrive.`
+      );
       load();
     } catch (err: any) {
       setError(err.message || 'Could not send the invite');
       load();
+    } finally {
+      setInviting(false);
     }
   };
   return (
@@ -264,16 +286,35 @@ export function TeamSettingsPage() {
             </label>
           ) : null}
           {canAdmin ? (
-            <div className="px-4 pb-3 flex flex-wrap gap-2">
-              <input
+            <div className="px-4 pb-3 space-y-2">
+              <p className="text-[13px] text-zinc-200">Add / Invite members</p>
+              <p className="text-[12px] text-zinc-500">Paste one email or several, separated by commas or new lines. Existing accounts are added immediately.</p>
+              <textarea
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="Invite by email"
-                className="h-8 px-2.5 rounded-lg border border-white/[0.08] bg-[#0c0c0e] text-[13px] outline-none min-w-[220px]"
+                placeholder="teammate@company.com, another@company.com"
+                aria-label="Invite emails"
+                rows={3}
+                className="w-full px-2.5 py-2 rounded-lg border border-white/[0.08] bg-[#0c0c0e] text-[13px] text-zinc-100 outline-none placeholder:text-zinc-600"
               />
-              <button type="button" onClick={() => void inviteByEmail()} className="h-8 px-3 rounded-lg bg-[#2563eb] text-[12.5px] text-white">
-                Invite
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="text-[12px] text-zinc-400 flex items-center gap-2">
+                  Role
+                  <select
+                    aria-label="Invite role"
+                    value={role}
+                    onChange={(e) => setRole(e.target.value === 'admin' ? 'admin' : 'member')}
+                    className="h-8 px-2 rounded-lg border border-white/[0.08] bg-[#0c0c0e] text-[13px] text-zinc-200"
+                  >
+                    <option value="member">member</option>
+                    <option value="admin">admin</option>
+                  </select>
+                </label>
+                <button type="button" disabled={inviting || !email.trim()} onClick={() => void inviteByEmail()} className="h-8 px-3 rounded-lg bg-[#2563eb] text-[12.5px] text-white disabled:opacity-50">
+                  {inviting ? 'Adding…' : 'Add / Invite'}
+                </button>
+              </div>
+              {inviteNote ? <p className="text-[12px] text-zinc-400">{inviteNote}</p> : null}
             </div>
           ) : null}
           <div className="grid grid-cols-[2fr_1fr_1fr_1fr] px-4 py-2.5 text-[11px] tracking-[0.08em] text-zinc-500 border-b border-white/[0.06]">
@@ -304,7 +345,9 @@ export function TeamSettingsPage() {
               ) : (
                 <span className="text-zinc-300">{member.role}</span>
               )}
-              <span className="text-zinc-300">{member.status === 'pending' ? 'Waiting' : team.slug || 'general'}</span>
+              <span className={`text-[11px] tracking-[0.08em] ${member.status === 'pending' ? 'text-amber-300' : 'text-emerald-300'}`}>
+                {member.status === 'pending' ? 'PENDING' : 'ACTIVE'}
+              </span>
               <span className="text-zinc-400 flex gap-2">
                 {mine?.role === 'owner' && member.status === 'pending' ? (
                   <button type="button" onClick={() => void engine.approveMember(team.id, member.uid).then(load).catch((err) => setError(err.message))} className="text-zinc-200">
@@ -321,15 +364,36 @@ export function TeamSettingsPage() {
               </span>
             </div>
           ))}
-          {(team.invites || []).map((row: { id: string; email?: string }) => (
-            <div key={row.id} className="px-4 py-3 text-[13px] border-t border-white/[0.06] flex items-center justify-between gap-3">
+          {(team.invites || []).map((row: { id: string; email?: string }) => {
+            const link = inviteLinks[String(row.email || '').toLowerCase()] || '';
+            return (
+            <div key={row.id} className="px-4 py-3 text-[13px] border-t border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <p className="text-zinc-100">{row.email || 'Invite'}</p>
-                <p className="text-[12px] text-zinc-500">Invited · pending</p>
+                <p className="text-[12px] text-amber-300">Pending invite</p>
+                {link ? <p className="text-[11px] text-zinc-500 break-all mt-1">{link}</p> : <p className="text-[11px] text-zinc-500 mt-1">Resend to get a fresh copyable link.</p>}
               </div>
               {canAdmin ? (
-                <span className="flex gap-3">
-                  <button type="button" onClick={() => void engine.resendInvite(row.id).then(load).catch((err) => setError(err.message))} className="text-[12px] text-zinc-300">
+                <span className="flex flex-wrap gap-3">
+                  {link ? (
+                    <button
+                      type="button"
+                      onClick={() => void navigator.clipboard.writeText(link).then(() => setInviteNote('Invite link copied')).catch(() => setError('Could not copy the invite link'))}
+                      className="text-[12px] text-zinc-200"
+                    >
+                      Copy link
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void engine.resendInvite(row.id).then((out) => {
+                        if (out?.inviteUrl && row.email) setInviteLinks((cur) => ({ ...cur, [String(row.email).toLowerCase()]: String(out.inviteUrl) }));
+                        load();
+                      }).catch((err) => setError(err.message))
+                    }
+                    className="text-[12px] text-zinc-300"
+                  >
                     Resend
                   </button>
                   <button type="button" onClick={() => void engine.revokeInvite(row.id).then(load).catch((err) => setError(err.message))} className="text-[12px] text-zinc-400">
@@ -338,7 +402,8 @@ export function TeamSettingsPage() {
                 </span>
               ) : null}
             </div>
-          ))}
+            );
+          })}
         </Panel>
       )}
     </div>
@@ -557,8 +622,7 @@ function AccountMemberships() {
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
   const load = () => {
     setPhase('loading');
-    engine
-      .teams()
+    withTimeout(engine.teams(), 8000)
       .then((out) => {
         setTeams(out.teams || []);
         setPhase('ready');
@@ -585,7 +649,7 @@ function AccountMemberships() {
           <div key={team.id} className="flex items-center justify-between px-4 py-3.5 border-t border-white/[0.06]">
             <div>
               <p className="text-[13.5px] text-zinc-200">{team.name}</p>
-              <p className="text-[12px] text-zinc-500">{spaceLabel(team.orgId || team.tag || '').label}</p>
+              <p className="text-[12px] text-zinc-500">Organization</p>
             </div>
             <span className="text-[11px] tracking-[0.1em] text-zinc-500">{(team.members || []).length} members</span>
           </div>

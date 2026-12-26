@@ -89,7 +89,7 @@ export function teamContainer(teamId: string) {
 export function readableTeamTags(actor: string) {
   const seen = new Set<string>();
   for (const member of getState().teamMembers) {
-    if (member.uid !== actor) continue;
+    if (member.uid !== actor || member.status === 'removed' || member.status === 'pending') continue;
     seen.add(teamContainer(member.teamId));
   }
   return [...seen];
@@ -262,8 +262,8 @@ export function assignGovernance(input: {
 }) {
   const actor = input.actorId;
   const tag = input.containerTag;
-  const requested = String(input.scope || input.visibility || 'private');
-  const visibility: Visibility = requested === 'team' || requested === 'org' ? requested : 'private';
+  const requested = String(input.scope || input.visibility || (tag.startsWith('tm_') ? 'team' : 'private'));
+  const visibility: Visibility = tag.startsWith('tm_') || requested === 'team' ? 'team' : requested === 'org' ? 'org' : 'private';
   let tenantId = tag.startsWith('org_') ? tag : homeTag(actor);
   let teamId = String(input.teamId || '');
   if (visibility === 'org' && !canAccessTag(actor, tenantId)) {
@@ -631,6 +631,20 @@ export function migrateGovernance() {
       member.joinedAt = new Date().toISOString();
       changed = true;
     }
+  }
+  state.userDirectory = state.userDirectory || [];
+  for (const member of state.teamMembers) {
+    const email = String(member.email || '').trim().toLowerCase();
+    if (!member.uid || !email) continue;
+    if (state.userDirectory.some((row) => row.uid === member.uid)) continue;
+    state.userDirectory.push({
+      uid: member.uid,
+      email,
+      emailVerified: true,
+      displayName: member.displayName,
+      updatedAt: new Date().toISOString(),
+    });
+    changed = true;
   }
   for (const row of [...state.documents, ...state.chunks, ...state.triples]) {
     if (row.gov) continue;

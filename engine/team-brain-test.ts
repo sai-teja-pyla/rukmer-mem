@@ -261,9 +261,11 @@ const afterRemove = await blobFor('suren');
 check('remove cuts team access on the next read', removed.status === 200 && !afterRemove.includes('lisbon-orchid-9') && !afterRemove.includes('cedar-team-12'));
 
 const again = await hit('POST', `/v4/teams/${teamId}/invites`, 'tj', { email: 'suren@example.com' });
-const againAccept = await hit('POST', '/v4/teams/invites/accept', 'suren', { token: again.body.token, displayName: 'Suren' }, 'suren@example.com', true);
+const againAccept = again.body.added
+  ? again
+  : await hit('POST', '/v4/teams/invites/accept', 'suren', { token: again.body.token, displayName: 'Suren' }, 'suren@example.com', true);
 const rejoined = await hit('POST', '/v4/search', 'suren', { query: 'cedar-team-12', scope: 'team', teamId });
-check('re-invite restores team search', againAccept.status === 200 && againAccept.body.joined === true && rejoined.status === 200 && has(rejoined.body, 'cedar-team-12'));
+check('re-invite restores team search', again.status === 200 && (again.body.added === true || (againAccept.status === 200 && againAccept.body.joined === true)) && rejoined.status === 200 && has(rejoined.body, 'cedar-team-12'));
 
 const expired = await hit('POST', `/v4/teams/${teamId}/invites`, 'tj', { email: 'outsider@example.com' });
 const expiredRow = getState().teamInvites.find((row) => row.id === expired.body.id);

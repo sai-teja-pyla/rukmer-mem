@@ -104,7 +104,7 @@ export async function runMemoryTool(name: string, args: any, uid?: string, acces
   if (access?.containerTags?.length && args?.containerTag && !access.containerTags.includes(String(args.containerTag))) {
     throw Object.assign(new Error('That space is outside this connection'), { status: 403 });
   }
-  const scope = args?.scope === 'private' || args?.scope === 'team' || args?.scope === 'all' ? args.scope : 'all';
+  const scope = args?.scope === 'private' || args?.scope === 'team' || args?.scope === 'org' || args?.scope === 'all' ? (args.scope === 'org' ? 'team' : args.scope) : 'all';
   if (name === 'searchMemories') {
     const query = String(args?.query || '');
     if (!query.trim() && (args?.author || args?.since || args?.topic)) {
@@ -151,7 +151,7 @@ export async function runMemoryTool(name: string, args: any, uid?: string, acces
   if (name === 'addMemory') {
     const text = String(args?.text || '').trim();
     if (!text) throw Object.assign(new Error('Memory text is required'), { status: 400 });
-    const requestedScope = args?.scope === 'team' || args?.scope === 'private' ? args.scope : '';
+    const requestedScope = args?.scope === 'team' || args?.scope === 'org' || args?.scope === 'private' ? (args.scope === 'org' ? 'team' : args.scope) : '';
     const writeScope = requestedScope || (access?.teamId ? 'team' : 'private');
     const requested = String(args?.containerTag || '').trim();
     const assigned = access?.containerTags?.length === 1 ? access.containerTags[0] : '';
@@ -163,7 +163,7 @@ export async function runMemoryTool(name: string, args: any, uid?: string, acces
       containerTag,
       source: 'tool',
       actorId: uid,
-      scope: containerTag.startsWith('tm_') ? 'team' : writeScope,
+      scope: containerTag.startsWith('tm_') || containerTag.startsWith('org_') ? 'team' : writeScope,
       teamId: args?.teamId || access?.teamId,
     });
     const status = saved.document?.processingStatus || (saved.skipped ? 'done' : 'searchable');

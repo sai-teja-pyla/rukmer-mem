@@ -185,7 +185,7 @@ describe('buildMemoryGraph', () => {
     expect(team.nodes.some((node) => node.space.startsWith('u_'))).toBe(false)
 
     const scopeTeam = buildMemoryGraph(api, { space: 'all', memoryScope: 'team' })
-    expect(scopeTeam.nodes.every((node) => node.space.startsWith('tm_'))).toBe(true)
+    expect(scopeTeam.nodes.every((node) => node.space.startsWith('tm_') || node.space.startsWith('org_'))).toBe(true)
 
     const personal = buildMemoryGraph(api, { space: 'all', memoryScope: 'private' })
     expect(personal.nodes.every((node) => node.space.startsWith('u_'))).toBe(true)
@@ -260,7 +260,7 @@ describe('allowsTag', () => {
   it('rejects an empty tag and personal tags inside a team scope', () => {
     expect(allowsTag('', { memoryScope: 'all' })).toBe(false)
     expect(allowsTag('u_me', { memoryScope: 'team' })).toBe(false)
-    expect(allowsTag('org_acme', { memoryScope: 'team' })).toBe(false)
+    expect(allowsTag('org_acme', { memoryScope: 'team' })).toBe(true)
     expect(allowsTag('tm_red', { memoryScope: 'team' })).toBe(true)
     expect(allowsTag('tm_red', { memoryScope: 'private' })).toBe(false)
   })
