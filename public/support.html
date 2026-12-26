@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Support | Heed by Rukmer</title>
+    <meta name="description" content="Support for Heed by Rukmer: connect ChatGPT, Claude, and Grok over MCP, troubleshoot OAuth, and contact Rukmer.">
+    <link rel="stylesheet" href="/legal.css">
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <a class="logo" href="/">HEED <span>BY RUKMER</span></a>
+        <h1>Support</h1>
+        <p class="last-updated">Help connecting and using Heed by Rukmer</p>
+        <nav class="nav-links" aria-label="Legal">
+            <a href="/privacy.html">Privacy</a>
+            <a href="/terms.html">Terms</a>
+            <a href="/support.html">Support</a>
+            <a href="/cookies.html">Cookies</a>
+        </nav>
+    </header>
+
+    <div class="content-box">
+        <p><strong>Heed by Rukmer</strong> is a shared AI memory layer and remote MCP connector operated by Rukmer, Inc. Use this page to connect ChatGPT, Claude, or Grok, fix common sign-in problems, and reach support.</p>
+        <p>MCP URL for every client:</p>
+        <code class="mcp-url">https://app.rukmer.com/mcp</code>
+        <p>Create or sign in to your Heed account at <a href="https://app.rukmer.com">https://app.rukmer.com</a> before you connect a client. You do not paste a ChatGPT, Claude, or Grok API key into Heed. The client signs you in with Rukmer OAuth.</p>
+
+        <h2>Connect ChatGPT</h2>
+        <ol>
+            <li>Open ChatGPT on the web. Custom MCP connections are available on supported ChatGPT plans, typically from <strong>Plugins</strong> or <strong>Settings → Connectors</strong>.</li>
+            <li>Add a custom MCP server or connector. Name it <strong>Heed by Rukmer</strong>.</li>
+            <li>Paste <strong>https://app.rukmer.com/mcp</strong> as the server URL.</li>
+            <li>Choose OAuth if ChatGPT asks for an authentication method.</li>
+            <li>When the browser opens, sign in to Heed, review the access request, and choose <strong>Allow</strong>. You can make the connection read-only or limit it to selected spaces.</li>
+            <li>Start a new chat, enable the Heed connector if ChatGPT asks, and ask it to search or save a memory.</li>
+        </ol>
+        <p class="note">ChatGPT workspace admins may need to allow custom MCP plugins. If you do not see a create option, ask a workspace admin or check ChatGPT plan permissions. After Heed is listed in the ChatGPT directory, you can also install it from that listing and complete the same Rukmer sign-in.</p>
+
+        <h2>Connect Claude</h2>
+        <ol>
+            <li>Open Claude and go to <strong>Settings → Connectors</strong>, or <a href="https://claude.ai/settings/connectors">claude.ai/settings/connectors</a>.</li>
+            <li>Add a custom connector.</li>
+            <li>Paste <strong>https://app.rukmer.com/mcp</strong>.</li>
+            <li>Keep the detected OAuth sign-in setting unless Claude asks you to choose. Then add the connector and click <strong>Connect</strong>.</li>
+            <li>Sign in to Heed in the browser and choose <strong>Allow</strong>.</li>
+            <li>In a new Claude chat, enable the connector and ask Claude to use Heed memory.</li>
+        </ol>
+        <p class="note">On Claude Team or Enterprise, an owner may need to add the custom connector in organization settings first. Members then connect with their own Heed account. Claude reaches the MCP server from Anthropic’s infrastructure, so the public HTTPS URL above must stay reachable on port 443.</p>
+
+        <h2>Connect Grok</h2>
+        <ol>
+            <li>Open <a href="https://grok.com/connectors">grok.com/connectors</a>.</li>
+            <li>Choose <strong>New Connector</strong>, then <strong>Custom</strong>.</li>
+            <li>Paste <strong>https://app.rukmer.com/mcp</strong>.</li>
+            <li>Complete Rukmer OAuth in the browser and choose <strong>Allow</strong>.</li>
+            <li>Start a new Grok chat and ask Grok to search or save a memory in Heed.</li>
+        </ol>
+        <p class="note">On Grok Business or Enterprise, a team admin may need to add the custom MCP server in the xAI console before members can connect it. Grok cannot import earlier grok.com threads into Heed. Memory is saved going forward when Grok calls Heed.</p>
+
+        <h2>What a successful connection looks like</h2>
+        <ul>
+            <li>The client lists Heed tools such as <strong>searchMemories</strong> and <strong>addMemory</strong>.</li>
+            <li>The connected app appears in the Heed console under Agents / MCP.</li>
+            <li>A memory saved from the client can be found later in the Heed console, subject to the space and visibility you chose.</li>
+        </ul>
+        <p>Heed does not copy your old ChatGPT, Claude, or Grok conversations. Ask the assistant to remember a fact, or add memories in the Heed console.</p>
+
+        <h2>Troubleshooting OAuth and connection issues</h2>
+        <h3>The browser never opens, or sign-in loops</h3>
+        <ul>
+            <li>Allow pop-ups and redirects for the AI client and for app.rukmer.com.</li>
+            <li>Sign in to Heed in the same browser, then retry Connect.</li>
+            <li>Use the exact URL <strong>https://app.rukmer.com/mcp</strong>. Do not add a trailing path, a localhost address, or an http:// URL.</li>
+            <li>If you already have a stale connection, disconnect Heed in the AI client and connect again.</li>
+        </ul>
+
+        <h3>OAuth is blocked or the client cannot finish authorization</h3>
+        <ul>
+            <li>Confirm you approved the Heed consent screen. Closing that tab cancels the connection.</li>
+            <li>If your organization blocks third-party sign-in, ask an admin to allow app.rukmer.com.</li>
+            <li>As a fallback, some clients can use a Heed API key from the console. Prefer OAuth. If a client documents an API-key option, you can append <strong>?api_key=</strong> and your Heed key to the MCP URL. Treat that key like a password and revoke it if it is exposed.</li>
+        </ul>
+
+        <h3>The client connects, but tools fail or return no memory</h3>
+        <ul>
+            <li>Confirm the connection is not read-only if you are trying to save a memory.</li>
+            <li>Check that the connection is limited to a space that actually contains the memory.</li>
+            <li>Private memories stay private. Team memories appear only for active members of that team.</li>
+            <li>Ask the assistant to search Heed explicitly, for example: “Search Heed for my project notes.”</li>
+            <li>Start a new chat after connecting. Some clients load tools only at the start of a conversation.</li>
+        </ul>
+
+        <h3>The MCP URL is rejected</h3>
+        <ul>
+            <li>The server must be the public HTTPS endpoint. Local or private network URLs will fail.</li>
+            <li>Open <a href="https://app.rukmer.com/mcp">https://app.rukmer.com/mcp</a> in a browser. A JSON description of the MCP server should load. If it does not, email support.</li>
+            <li>Corporate firewalls must allow HTTPS to app.rukmer.com.</li>
+        </ul>
+
+        <h3>You want to revoke access</h3>
+        <ul>
+            <li>Disconnect Heed in ChatGPT, Claude, or Grok.</li>
+            <li>In the Heed console, open Agents / MCP and disconnect the client or revoke its key.</li>
+            <li>Revoking access stops new tool calls. It does not delete memories already stored in Heed. Delete those memories in the console if you want them removed.</li>
+        </ul>
+
+        <h2>Contact support</h2>
+        <p>Email <a href="mailto:tech@rukmer.com">tech@rukmer.com</a>.</p>
+        <p>Include the AI client you are connecting, the MCP URL you used, the approximate time of the error, and a screenshot of the error if you have one. Do not send passwords, API keys, or memory contents unless we ask for a specific non-sensitive example.</p>
+        <p>We aim to reply within one business day. Complex connection or account-deletion requests may take longer. Support is provided in English.</p>
+        <p>Rukmer, Inc.<br>
+        25 N New Jersey St<br>
+        Indianapolis, IN 46204<br>
+        United States</p>
+
+        <h2>Privacy and terms</h2>
+        <p>Read the <a href="/privacy.html">Privacy Policy</a> and <a href="/terms.html">Terms of Service</a>. Cookie details are in the <a href="/cookies.html">Cookie Policy</a>.</p>
+    </div>
+
+    <footer>
+        &copy; 2026 Rukmer, Inc. All rights reserved. <br>
+        <a href="/privacy.html">Privacy Policy</a> | <a href="/terms.html">Terms of Service</a> | <a href="/support.html">Support</a> | <a href="/">Return Home</a>
+    </footer>
+</div>
+
+</body>
+</html>

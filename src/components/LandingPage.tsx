@@ -262,6 +262,7 @@ export default function LandingPage({ onLoginSuccess }: LandingPageProps) {
           <div className="flex justify-center space-x-6 text-sm text-gray-500">
             <a href="/terms.html" className="hover:text-slate-900 transition-colors">Terms</a>
             <a href="/privacy.html" className="hover:text-slate-900 transition-colors">Privacy</a>
+            <a href="/support.html" className="hover:text-slate-900 transition-colors">Support</a>
             <a href="/cookies.html" className="hover:text-slate-900 transition-colors">Cookies</a>
           </div>
           <p className="text-xs text-gray-400">

@@ -208,6 +208,7 @@ function engineRoute(path: string) {
     path.startsWith('/v1') ||
     path.startsWith('/mcp') ||
     path.startsWith('/oauth') ||
+    path.includes('/.well-known/') ||
     path === '/api/loi-accepted'
   );
 }
@@ -387,6 +388,7 @@ export function mountMemoryEngine(app: Express) {
   app.options('/mcp', handleMcp);
   app.get('/mcp', handleMcp);
   app.post('/mcp', handleMcp);
+  app.delete('/mcp', handleMcp);
   app.get('/v4/openai.json', (_req, res) => res.json(CHATGPT_OPENAPI));
 
   app.post('/v3/documents', async (req, res) => {
@@ -641,6 +643,8 @@ export function mountMemoryEngine(app: Express) {
       const out = await runMemoryTool(name, args, uidOf(req), {
         readOnly: req.memoryUser?.readOnly,
         containerTags: req.memoryUser?.containerTags,
+        teamId: req.memoryUser?.teamId,
+        orgId: req.memoryUser?.orgId,
       });
       res.json(out);
     } catch (e: any) {

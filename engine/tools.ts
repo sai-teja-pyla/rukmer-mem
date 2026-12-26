@@ -5,16 +5,23 @@ import { readTagsFor, readableSpaces } from './spaces.js';
 import { TOOL_ALLOWLIST } from './security.js';
 import { canAccessTag, homeTag, ownsTag } from './tenancy.js';
 
+export type ToolAccess = {
+  readOnly?: boolean;
+  containerTags?: string[];
+  teamId?: string;
+  orgId?: string;
+};
+
 export const MEMORY_TOOLS = [
   {
     type: 'function',
     function: {
       name: 'searchMemories',
-      description: 'Searches the signed-in user private memories and the team spaces they belong to. Returns matching text, author, and score.',
+      description: 'Searches the signed-in user private memories and the team spaces they belong to. Returns matching text, author, and score. Leave query empty to list recent memories.',
       parameters: {
         type: 'object',
         properties: {
-          query: { type: 'string', description: 'Search text. Leave empty with author or since to list recent team memories.' },
+          query: { type: 'string', description: 'Search text. Leave empty to list recent memories, or combine with author or since to list recent team memories.' },
           scope: { type: 'string', enum: ['all', 'private', 'team'], description: 'Which spaces to read. Defaults to all.' },
           teamId: { type: 'string', description: 'Optional team space. Must be a team the user belongs to.' },
           author: { type: 'string', description: 'Uid, email, or display name of an active teammate.' },
@@ -26,6 +33,7 @@ export const MEMORY_TOOLS = [
         required: ['query'],
       },
     },
+    annotations: { title: 'Search memories', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
     type: 'function',
@@ -45,6 +53,7 @@ export const MEMORY_TOOLS = [
         required: ['text'],
       },
     },
+    annotations: { title: 'Save memory', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
   {
     type: 'function',
@@ -61,17 +70,39 @@ export const MEMORY_TOOLS = [
         required: ['memoryId', 'containerTag'],
       },
     },
+    annotations: { title: 'Copy memory to another space', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
 ];
 
-export async function runMemoryTool(name: string, args: any, uid?: string, access?: { readOnly?: boolean; containerTags?: string[] }) {
+function listRecentMemories(uid: string, access: ToolAccess | undefined, topK = 8) {
+  let tags = readTagsFor(uid, { scope: 'all' });
+  if (access?.containerTags?.length) tags = tags.filter((tag) => access.containerTags!.includes(tag));
+  const allowed = new Set(tags);
+  const rows = getState()
+    .documents.filter((doc) => !doc.forgotten && allowed.has(doc.containerTag) && canRead(uid, doc))
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    .slice(0, topK)
+    .map((doc) => ({
+      id: doc.id,
+      title: doc.title,
+      text: doc.text,
+      score: 1,
+      source: doc.source,
+      containerTag: doc.containerTag,
+      processingStatus: doc.processingStatus || 'done',
+      memoryStatusReason: doc.memoryStatusReason || '',
+    }));
+  return { query: '', matches: rows, related: [] as [], tookMs: 0, memoryExtraction: rows.some((row) => row.processingStatus !== 'done') ? 'in_progress' : 'complete' };
+}
+
+export async function runMemoryTool(name: string, args: any, uid?: string, access?: ToolAccess) {
   if (!uid) throw Object.assign(new Error('Sign in required'), { status: 401 });
   if (!TOOL_ALLOWLIST.includes(name as (typeof TOOL_ALLOWLIST)[number])) {
     throw Object.assign(new Error('Tool is not allowed'), { status: 403 });
   }
-  if (access?.readOnly && name !== 'searchMemories') throw Object.assign(new Error('Read-only key'), { status: 403 });
+  if (access?.readOnly && name !== 'searchMemories') throw Object.assign(new Error('This connection is read-only, so Rukmer cannot save or copy memories.'), { status: 403 });
   if (access?.containerTags?.length && args?.containerTag && !access.containerTags.includes(String(args.containerTag))) {
-    throw Object.assign(new Error('Tag is outside this key'), { status: 403 });
+    throw Object.assign(new Error('That space is outside this connection'), { status: 403 });
   }
   const scope = args?.scope === 'private' || args?.scope === 'team' || args?.scope === 'org' || args?.scope === 'all' ? (args.scope === 'org' ? 'team' : args.scope) : 'all';
   if (name === 'searchMemories') {
@@ -86,7 +117,8 @@ export async function runMemoryTool(name: string, args: any, uid?: string, acces
         purpose: 'tool',
       });
     }
-    let tags = readTagsFor(uid, { scope: scope === 'private' || scope === 'team' ? scope : 'all', teamId: args?.teamId, containerTag: args?.containerTag });
+    if (!query.trim()) return listRecentMemories(uid, access);
+    let tags = readTagsFor(uid, { scope: scope === 'private' || scope === 'team' ? scope : 'all', teamId: args?.teamId || access?.teamId, containerTag: args?.containerTag });
     if (access?.containerTags?.length) tags = tags.filter((tag) => access.containerTags!.includes(tag));
     const knowable = access?.containerTags?.length
       ? readTagsFor(uid, { scope: 'all' }).filter((tag) => access.containerTags!.includes(tag))
@@ -117,19 +149,22 @@ export async function runMemoryTool(name: string, args: any, uid?: string, acces
     return { ...found, matches, memoryExtraction: pending ? 'in_progress' : 'complete' };
   }
   if (name === 'addMemory') {
-    const writeScope = args?.scope === 'team' || args?.scope === 'org' ? 'team' : 'private';
+    const text = String(args?.text || '').trim();
+    if (!text) throw Object.assign(new Error('Memory text is required'), { status: 400 });
+    const requestedScope = args?.scope === 'team' || args?.scope === 'org' || args?.scope === 'private' ? (args.scope === 'org' ? 'team' : args.scope) : '';
+    const writeScope = requestedScope || (access?.teamId ? 'team' : 'private');
     const requested = String(args?.containerTag || '').trim();
     const assigned = access?.containerTags?.length === 1 ? access.containerTags[0] : '';
     const target = requested || assigned;
     const containerTag = target && (ownsTag(uid, target) || canAccessTag(uid, target)) ? target : homeTag(uid);
     const saved = await commitImportantMemory({
       title: args?.title,
-      text: String(args?.text || ''),
+      text,
       containerTag,
       source: 'tool',
       actorId: uid,
       scope: containerTag.startsWith('tm_') || containerTag.startsWith('org_') ? 'team' : writeScope,
-      teamId: args?.teamId,
+      teamId: args?.teamId || access?.teamId,
     });
     const status = saved.document?.processingStatus || (saved.skipped ? 'done' : 'searchable');
     return {
@@ -144,7 +179,7 @@ export async function runMemoryTool(name: string, args: any, uid?: string, acces
     const dest = String(args?.containerTag || '');
     if (!dest || !canAccessTag(uid, dest)) throw Object.assign(new Error('Destination space is not available'), { status: 403 });
     if (access?.containerTags?.length && !access.containerTags.includes(dest)) {
-      throw Object.assign(new Error('Tag is outside this key'), { status: 403 });
+      throw Object.assign(new Error('That space is outside this connection'), { status: 403 });
     }
     const state = getState();
     const doc = state.documents.find((row) => row.id === id && !row.forgotten) || state.documents.find((row) => state.chunks.some((chunk) => chunk.id === id && chunk.docId === row.id));

@@ -130,6 +130,7 @@ export interface ApiKeyRec {
   teamId?: string;
   readOnly?: boolean;
   containerTags?: string[];
+  expiresAt?: string | null;
 }
 
 export interface RequestRec {
@@ -147,6 +148,7 @@ export interface OauthClientRec {
   id: string;
   redirectUris: string[];
   createdAt: string;
+  clientName?: string;
 }
 
 export interface OauthCodeRec {

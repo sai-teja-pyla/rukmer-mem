@@ -21,6 +21,7 @@
     "graph-routes": "tsx engine/graph-routes-test.ts",
     "request-log": "tsx engine/request-log-test.ts",
     "tier1-upgrades": "tsx engine/tier1-upgrades-test.ts",
+    "mcp-oauth": "tsx engine/mcp-oauth-test.ts",
     "gmail-oauth-health": "tsx engine/gmail-oauth-health-test.ts",
     "memory-load": "tsx src/pages/console/memory-load.test.tsx",
     "keys-create": "tsx engine/keys-create-test.tsx",

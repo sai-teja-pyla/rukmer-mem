@@ -140,6 +140,7 @@ function AppRoutes() {
         <Route path="/signup" element={!user ? <SignupPage /> : <Navigate to={safeNext(new URLSearchParams(window.location.search).get('next'))} replace />} />
         <Route path="/privacy" element={<PrivacyPage />} />
         <Route path="/terms" element={<TermsPage />} />
+        <Route path="/support" element={<PrivacyPage />} />
         <Route path="/loi" element={<LoiPage />} />
         <Route path="/legal/loi" element={<LoiPage />} />
 

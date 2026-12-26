@@ -105,6 +105,7 @@ export const engine = {
   exportData: () => req('/v3/export'),
   resetAccount: () => req('/v4/account/reset', { method: 'POST', body: JSON.stringify({ confirm: 'reset' }) }),
   oauthCode: (body: any) => req('/oauth/code', { method: 'POST', body: JSON.stringify(body) }),
+  oauthDeny: (body: any) => req('/oauth/deny', { method: 'POST', body: JSON.stringify(body) }),
   models: () => req('/v1/models'),
   complete: (body: any, headers?: Record<string, string>) =>
     req('/v1/chat/completions', { method: 'POST', headers, body: JSON.stringify(body) }),

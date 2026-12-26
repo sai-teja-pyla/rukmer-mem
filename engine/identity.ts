@@ -40,11 +40,14 @@ export function extractAccessToken(req: Request) {
   const q = req.query || {};
   const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
   const fromBody = String(body.api_key || body.access_token || '').trim();
-  return (
+  const fromHeader =
     bearer(req) ||
     headerVal(req, 'x-api-key') ||
     headerVal(req, 'x-rukmer-key') ||
-    headerVal(req, 'api-key') ||
+    headerVal(req, 'api-key');
+  if (req.path.startsWith('/mcp')) return fromHeader;
+  return (
+    fromHeader ||
     String(q.api_key || q.access_token || q.key || '').trim() ||
     (fromBody.startsWith('rk_live_') ? fromBody : '')
   );
@@ -118,6 +121,7 @@ async function keyUser(token: string): Promise<MemoryUser | null> {
   if (!raw.startsWith('rk_live_')) return null;
   const rec = await findKey(raw);
   if (!rec) return null;
+  if (rec.expiresAt && Date.parse(rec.expiresAt) <= Date.now()) return null;
   const uid = sanitizeUid(rec.ownerUid || '');
   if (!uid) return null;
   void touchKey(rec.hash);
@@ -169,7 +173,6 @@ const PUBLIC = new Set(['/health', '/v4/protocol', '/v4/client', '/v4/openai.jso
 export function isPublicMemoryPath(method: string, path: string) {
   if (method === 'OPTIONS') return true;
   if (PUBLIC.has(path)) return true;
-  if (method === 'GET' && path === '/mcp') return true;
   if (path.includes('/.well-known/')) return true;
   if (path === '/oauth/authorize' || path === '/oauth/register' || path === '/oauth/token') return true;
   if (method === 'POST' && path === '/v4/connectors/browser/claim') return true;
@@ -185,6 +188,7 @@ export function memoryAuth(req: Request, res: Response, next: NextFunction) {
     req.path.startsWith('/v1') ||
     req.path.startsWith('/mcp') ||
     req.path === '/oauth/code' ||
+    req.path === '/oauth/deny' ||
     req.path === '/api/loi-accepted';
   if (!gated) return next();
   void resolveIdentity(req)
