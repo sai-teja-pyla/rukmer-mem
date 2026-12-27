@@ -1,80 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { engine } from '../../services/engineClient';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bot, Copy, Check } from 'lucide-react';
-import { PageHeader, DocLink, Panel, EmptyState, TableHead, PrimaryButton, Toggle } from '../../components/console/ui';
+import { PageHeader, DocLink, Panel, PrimaryButton, Toggle } from '../../components/console/ui';
 import { mcpUrl as liveMcpUrl } from '../../services/aiConnectors';
 import { BrowserAppCard, GmailAppCard } from './AppConnections';
-
-function ConnectedAgents() {
-  const [rows, setRows] = useState<any[] | null>(null);
-  const [tags, setTags] = useState<string[]>([]);
-  const load = () => engine.agents().then((out) => setRows(out.agents || [])).catch(() => setRows([]));
-  useEffect(() => {
-    load();
-    engine.tags().then((out) => setTags((out.tags || []).map((row: { tag: string }) => row.tag))).catch(() => setTags([]));
-  }, []);
-  if (!rows) return <p className="px-4 py-6 text-[13px] text-zinc-500">Loading agents…</p>;
-  if (!rows.length) {
-    return (
-      <EmptyState
-        icon={<Bot size={18} />}
-        title="No agents connected yet"
-        body="Agents appear here with their key, device, and access."
-      />
-    );
-  }
-  const groups = [
-    ['coding', 'Coding agents'],
-    ['personal', 'Personal agents'],
-    ['chat', 'Chat apps'],
-  ];
-  return (
-    <div>
-      {groups.map(([group, label]) => {
-        const items = rows.filter((row) => row.group === group);
-        if (!items.length) return null;
-        return (
-          <div key={group}>
-            <p className="px-4 pt-3 text-[11px] uppercase tracking-wide text-zinc-500">{label}</p>
-            {items.map((row) => (
-              <div key={row.id} className="px-4 py-2 text-[12.5px] text-zinc-300 border-t border-white/[0.05]">
-                <div className="grid grid-cols-5 gap-2">
-                  <span>{row.name || row.connector}</span>
-                  <span>{row.readOnly ? 'Read-only' : row.containerTags?.length ? row.containerTags.join(', ') : 'Full'}</span>
-                  <span>{row.connector}</span>
-                  <span>{row.createdAt ? new Date(row.createdAt).toLocaleDateString() : '—'}</span>
-                  <span>{row.lastUsed ? new Date(row.lastUsed).toLocaleDateString() : '—'}</span>
-                </div>
-                <div className="mt-2 flex flex-wrap items-center gap-3 text-[12px] text-zinc-400">
-                  <label className="inline-flex items-center gap-1">
-                    <input type="checkbox" checked={!!row.readOnly} onChange={() => engine.patchAgent(row.id, { readOnly: !row.readOnly }).then(load)} />
-                    Read only
-                  </label>
-                  <button type="button" className="underline" onClick={() => engine.patchAgent(row.id, { containerTags: [] }).then(load)}>All tags I can access</button>
-                  <button type="button" className="text-red-300" onClick={() => engine.revokeKey(row.id).then(load)}>Disconnect</button>
-                </div>
-                <label className="mt-2 block text-[12px] text-zinc-400">
-                  Default space
-                  <select
-                    className="mt-1 h-9 w-full rounded-md bg-[#0c0c0e] border border-white/[0.08] px-2 text-zinc-200"
-                    value={(row.containerTags || []).length === 1 ? row.containerTags[0] : ''}
-                    onChange={(event) => engine.patchAgent(row.id, { containerTags: event.target.value ? [event.target.value] : [] }).then(load)}
-                  >
-                    <option value="">All spaces I can access</option>
-                    {tags.map((tag) => (
-                      <option key={tag} value={tag}>{tag.startsWith('u_') ? 'Personal' : tag.startsWith('tm_') ? 'Organization' : tag}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            ))}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
+import ConnectedAgents from './ConnectedAgents';
 
 type AgentId = 'claude' | 'cursor' | 'codex';
 
@@ -197,10 +126,9 @@ export default function AgentsMcpPage() {
       </Panel>
 
       <p className="text-[14px] font-medium text-zinc-200 mb-2">Connected</p>
-      <Panel className="mb-8">
-        <TableHead cols={['AGENT', 'ACCESS', 'DEVICE', 'CREATED', 'LAST ACTIVE']} />
+      <div className="mb-8">
         <ConnectedAgents />
-      </Panel>
+      </div>
 
       <p className="text-[14px] font-medium text-zinc-200">In your agents</p>
       <p className="text-[13px] text-zinc-500 mb-3">Rukmer as a plugin: your agents and the CLI share this workspace’s memory.</p>

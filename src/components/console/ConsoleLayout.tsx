@@ -237,10 +237,11 @@ export default function ConsoleLayout({ user, restoring = false }: ConsoleLayout
   const [paletteTags, setPaletteTags] = useState<string[]>([]);
   const searchRef = useRef<HTMLInputElement>(null);
   const homeTag = makeHomeTag(user.uid);
+  const isConnectors = location.pathname.startsWith('/connectors');
 
   useLayoutEffect(() => {
     document.body.style.backgroundColor = appearance === 'light' ? '#f4f5f7' : '#0a0a0b';
-  }, [appearance]);
+  }, [appearance, isConnectors]);
 
   useEffect(() => {
     setNavOpen(false);
@@ -688,12 +689,14 @@ export default function ConsoleLayout({ user, restoring = false }: ConsoleLayout
             </button>
           </div>
         ))}
-        {isImmersive ? null : (
+        {isImmersive || isConnectors ? null : (
           <div className="shrink-0 px-3 sm:px-4 pt-2 text-[13px] text-zinc-300 truncate">You are in {memoryScope === 'team' ? 'an Organization' : memoryScope === 'all' ? 'Search all spaces' : 'Personal'}</div>
         )}
         <main
-          className={`console-main flex-1 min-h-0 min-w-0 bg-[#0f0f11] ${
-            isImmersive ? 'overflow-hidden p-0' : 'overflow-y-auto overflow-x-hidden overscroll-contain p-3 sm:p-4 md:p-5'
+          className={`console-main flex-1 min-h-0 min-w-0 ${
+            isConnectors && appearance === 'light' ? 'bg-[#f4f5f7]' : 'bg-[#0f0f11]'
+          } ${
+            isImmersive || isConnectors ? 'overflow-hidden p-0' : 'overflow-y-auto overflow-x-hidden overscroll-contain p-3 sm:p-4 md:p-5'
           }`}
         >
           {restoring ? (
