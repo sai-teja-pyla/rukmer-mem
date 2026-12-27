@@ -29,6 +29,7 @@ const PlaygroundPage = lazy(() => import('./pages/console/PlaygroundPage'));
 const ContainerTagsPage = lazy(() => import('./pages/console/ContainerTagsPage'));
 const MemoryGraphPage = lazy(() => import('./pages/console/MemoryGraphPage'));
 const ConnectorsPage = lazy(() => import('./pages/console/ConnectorsPage'));
+const ConnectorsPreview = import.meta.env.DEV ? lazy(() => import('./pages/console/connectors/ConnectorsPreview')) : null;
 const ImportPage = lazy(() => import('./pages/console/ImportPage'));
 const MemoriesPage = lazy(() => import('./pages/console/MemoriesPage'));
 const ApiKeysPage = lazy(() => import('./pages/console/ApiKeysPage'));
@@ -138,6 +139,7 @@ function AppRoutes() {
         <Route path="/connect/oauth" element={user ? <OAuthConsentPage /> : <Navigate to={`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`} replace />} />
         <Route path="/join/:token" element={<JoinTeamPage />} />
         <Route path="/signup" element={!user ? <SignupPage /> : <Navigate to={safeNext(new URLSearchParams(window.location.search).get('next'))} replace />} />
+        {ConnectorsPreview ? <Route path="/connectors-preview" element={<ConnectorsPreview />} /> : null}
         <Route path="/privacy" element={<PrivacyPage />} />
         <Route path="/terms" element={<TermsPage />} />
         <Route path="/support" element={<PrivacyPage />} />
