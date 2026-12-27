@@ -18,6 +18,8 @@ const BUCKETS = [
 ];
 
 const ORG_KEY = 'rukmer.orgSettings';
+const TEAM_TABLE_COLS =
+  'grid grid-cols-[minmax(0,1.55fr)_minmax(4.85rem,1.1fr)_minmax(4.1rem,0.95fr)_minmax(4.4rem,1fr)] gap-x-2';
 
 function loadOrgSettings() {
   try {
@@ -304,7 +306,7 @@ export function TeamSettingsPage() {
                     aria-label="Invite role"
                     value={role}
                     onChange={(e) => setRole(e.target.value === 'admin' ? 'admin' : 'member')}
-                    className="h-8 px-2 rounded-lg border border-white/[0.08] bg-[#0c0c0e] text-[13px] text-zinc-200"
+                    className="console-form-select h-8 px-2 rounded-lg border border-white/[0.08] bg-[#0c0c0e] text-[13px] text-zinc-200"
                   >
                     <option value="member">member</option>
                     <option value="admin">admin</option>
@@ -317,53 +319,55 @@ export function TeamSettingsPage() {
               {inviteNote ? <p className="text-[12px] text-zinc-400">{inviteNote}</p> : null}
             </div>
           ) : null}
-          <div className="grid grid-cols-[2fr_1fr_1fr_1fr] px-4 py-2.5 text-[11px] tracking-[0.08em] text-zinc-500 border-b border-white/[0.06]">
-            <span>MEMBER</span>
-            <span>ROLE</span>
-            <span>ACCESS</span>
-            <span>JOINED</span>
-          </div>
-          {(team.members || []).map((member: { uid: string; displayName?: string; email?: string; role: string; status?: string; joinedAt?: string; lastActiveAt?: string }) => (
-            <div key={member.uid} className="grid grid-cols-[2fr_1fr_1fr_1fr] px-4 py-3.5 text-[13px] items-center border-t border-white/[0.06]">
-              <div>
-                <p className="text-zinc-100">{member.displayName || member.email || 'Teammate'}</p>
-                <p className="text-[12px] text-zinc-500">{member.email || member.lastActiveAt || '—'}</p>
-              </div>
-              {member.status === 'pending' ? (
-                <span className="text-zinc-300">Pending approval</span>
-              ) : canAdmin && member.uid !== user.uid ? (
-                <select
-                  aria-label={`Role for ${member.displayName || member.email || 'teammate'}`}
-                  value={member.role}
-                  onChange={(e) => void engine.setTeammateRole(team.id, member.uid, e.target.value).then(load)}
-                  className="bg-transparent text-zinc-300"
-                >
-                  <option value="owner">owner</option>
-                  <option value="admin">admin</option>
-                  <option value="member">member</option>
-                </select>
-              ) : (
-                <span className="text-zinc-300">{member.role}</span>
-              )}
-              <span className={`text-[11px] tracking-[0.08em] ${member.status === 'pending' ? 'text-amber-300' : 'text-emerald-300'}`}>
-                {member.status === 'pending' ? 'PENDING' : 'ACTIVE'}
-              </span>
-              <span className="text-zinc-400 flex gap-2">
-                {mine?.role === 'owner' && member.status === 'pending' ? (
-                  <button type="button" onClick={() => void engine.approveMember(team.id, member.uid).then(load).catch((err) => setError(err.message))} className="text-zinc-200">
-                    Approve
-                  </button>
-                ) : null}
-                {canAdmin && member.uid !== user.uid ? (
-                  <button type="button" onClick={() => void engine.removeTeammate(team.id, member.uid).then(load).catch((err) => setError(err.message))} className="text-zinc-400">
-                    Remove
-                  </button>
-                ) : (
-                  member.joinedAt ? new Date(member.joinedAt).toLocaleDateString() : '—'
-                )}
-              </span>
+          <div className="overflow-x-auto">
+            <div className={`${TEAM_TABLE_COLS} px-4 py-2.5 text-[11px] tracking-[0.08em] text-zinc-500 border-b border-white/[0.06]`}>
+              <span>MEMBER</span>
+              <span>ROLE</span>
+              <span>ACCESS</span>
+              <span>JOINED</span>
             </div>
-          ))}
+            {(team.members || []).map((member: { uid: string; displayName?: string; email?: string; role: string; status?: string; joinedAt?: string; lastActiveAt?: string }) => (
+              <div key={member.uid} className={`${TEAM_TABLE_COLS} px-4 py-3.5 text-[13px] items-center border-t border-white/[0.06]`}>
+                <div>
+                  <p className="text-zinc-100">{member.displayName || member.email || 'Teammate'}</p>
+                  <p className="text-[12px] text-zinc-500">{member.email || member.lastActiveAt || '—'}</p>
+                </div>
+                {member.status === 'pending' ? (
+                  <span className="text-[13px] leading-5 text-zinc-300">Pending approval</span>
+                ) : canAdmin && member.uid !== user.uid ? (
+                  <select
+                    aria-label={`Role for ${member.displayName || member.email || 'teammate'}`}
+                    value={member.role}
+                    onChange={(e) => void engine.setTeammateRole(team.id, member.uid, e.target.value).then(load)}
+                    className="console-inline-select justify-self-start text-[13px] leading-5 text-zinc-300"
+                  >
+                    <option value="owner">owner</option>
+                    <option value="admin">admin</option>
+                    <option value="member">member</option>
+                  </select>
+                ) : (
+                  <span className="text-[13px] leading-5 text-zinc-300">{member.role}</span>
+                )}
+                <span className={`text-[11px] leading-5 tracking-[0.08em] ${member.status === 'pending' ? 'text-amber-300' : 'text-emerald-300'}`}>
+                  {member.status === 'pending' ? 'PENDING' : 'ACTIVE'}
+                </span>
+                <span className="text-zinc-400 flex gap-2">
+                  {mine?.role === 'owner' && member.status === 'pending' ? (
+                    <button type="button" onClick={() => void engine.approveMember(team.id, member.uid).then(load).catch((err) => setError(err.message))} className="text-zinc-200">
+                      Approve
+                    </button>
+                  ) : null}
+                  {canAdmin && member.uid !== user.uid ? (
+                    <button type="button" onClick={() => void engine.removeTeammate(team.id, member.uid).then(load).catch((err) => setError(err.message))} className="text-zinc-400">
+                      Remove
+                    </button>
+                  ) : (
+                    member.joinedAt ? new Date(member.joinedAt).toLocaleDateString() : '—'
+                  )}
+                </span>
+              </div>
+            ))}
+          </div>
           {(team.invites || []).map((row: { id: string; email?: string }) => {
             const link = inviteLinks[String(row.email || '').toLowerCase()] || '';
             return (
