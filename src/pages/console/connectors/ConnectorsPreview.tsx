@@ -1,6 +1,40 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ConnectorGrid, ConnectorsChrome, StatusSummary, type CardState } from './ConnectorView';
 import { COMING_SOON, MCP_CONNECTORS, WORKSPACE_CONNECTORS, type ConnectorDef, type ConnectorStatus } from './model';
+import { ConnectedAgentsView, type ConnectedAgentRow } from '../ConnectedAgents';
+
+const SAMPLE_AGENTS: ConnectedAgentRow[] = [
+  {
+    id: 'browser-1',
+    name: 'Browser Chrome',
+    connector: 'browser',
+    group: 'personal',
+    createdAt: '2026-11-16T00:00:00.000Z',
+    lastUsed: '2026-11-16T00:00:00.000Z',
+    readOnly: false,
+    containerTags: [],
+  },
+  {
+    id: 'grok-1',
+    name: 'OAuth grok',
+    connector: 'grok',
+    group: 'chat',
+    createdAt: '2026-11-16T00:00:00.000Z',
+    lastUsed: '2026-12-16T00:00:00.000Z',
+    readOnly: false,
+    containerTags: [],
+  },
+  {
+    id: 'chatgpt-1',
+    name: 'OAuth chatgpt',
+    connector: 'chatgpt',
+    group: 'chat',
+    createdAt: '2026-11-16T00:00:00.000Z',
+    lastUsed: '2026-11-16T00:00:00.000Z',
+    readOnly: false,
+    containerTags: ['tm_team_0d9da0a70d3c230f27', 'u_YY1bkhepTBaPJ99tp7DmMuRBQ0y2', 'org_rukmer'],
+  },
+];
 
 const SAMPLE_MCP = 'https://app.rukmer.com/mcp';
 const SAMPLE_OPENAPI = 'https://app.rukmer.com/v4/openai.json';
@@ -39,6 +73,8 @@ function cardsFor(defs: ConnectorDef[]): CardState[] {
 export default function ConnectorsPreview() {
   const [copied, setCopied] = useState<string | null>(null);
   const [manage, setManage] = useState<string | null>(null);
+  const [agents, setAgents] = useState(SAMPLE_AGENTS);
+  const light = new URLSearchParams(window.location.search).get('theme') === 'light';
   const mcpCards = useMemo(() => cardsFor(MCP_CONNECTORS), []);
   const workspaceCards = useMemo(() => cardsFor(WORKSPACE_CONNECTORS), []);
   const soonCards = useMemo(() => cardsFor(COMING_SOON), []);
@@ -47,7 +83,7 @@ export default function ConnectorsPreview() {
 
   useEffect(() => {
     const previous = document.body.style.backgroundColor;
-    document.body.style.backgroundColor = '#f3efe8';
+    document.body.style.backgroundColor = light ? '#f4f5f7' : '#0f0f11';
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setManage(null);
     };
@@ -56,7 +92,7 @@ export default function ConnectorsPreview() {
       document.body.style.backgroundColor = previous;
       window.removeEventListener('keydown', onKey);
     };
-  }, []);
+  }, [light]);
 
   const copy = async (id: string, value: string) => {
     try {
@@ -69,7 +105,7 @@ export default function ConnectorsPreview() {
   };
 
   return (
-    <div style={{ minHeight: '100dvh', height: '100dvh', background: '#f3efe8' }}>
+    <div className={light ? 'theme-light' : ''} style={{ minHeight: '100dvh', height: '100dvh', background: light ? '#f4f5f7' : '#0f0f11' }}>
       <ConnectorsChrome
         title="Connectors"
         subtitle="Connect Claude, ChatGPT, Grok, Cursor, and your workspace tools. Rukmer reads these on your behalf. You do not paste provider API keys."
@@ -100,6 +136,27 @@ export default function ConnectorsPreview() {
           onManage={setManage}
           onTest={() => undefined}
           onCopy={(id, value) => void copy(id, value)}
+        />
+        <p className="mcp-section-label">Connected agents</p>
+        <ConnectedAgentsView
+          rows={agents}
+          tags={['u_YY1bkhepTBaPJ99tp7DmMuRBQ0y2', 'tm_team_0d9da0a70d3c230f27', 'org_rukmer']}
+          teams={[{ id: 'team_0d9da0a70d3c230f27', name: 'Rukmer', tag: 'tm_team_0d9da0a70d3c230f27' }]}
+          homeTag="u_YY1bkhepTBaPJ99tp7DmMuRBQ0y2"
+          onPatch={(id, body) =>
+            setAgents((rows) =>
+              rows.map((row) =>
+                row.id === id
+                  ? {
+                      ...row,
+                      readOnly: body.readOnly ?? row.readOnly,
+                      containerTags: body.containerTags ?? row.containerTags,
+                    }
+                  : row
+              )
+            )
+          }
+          onDisconnect={(id) => setAgents((rows) => rows.filter((row) => row.id !== id))}
         />
         <p className="mcp-section-label">Coming Soon to Rukmer</p>
         <ConnectorGrid

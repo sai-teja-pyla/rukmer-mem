@@ -60,23 +60,23 @@ export function StatusSummary({ statuses }: { statuses: ConnectorStatus[] }) {
   return (
     <div className="mcp-status-card" aria-label="Connection summary">
       <div className="mcp-status-counts">
-        <span style={{ color: '#2f9e57' }}>
-          <i style={{ background: '#2f9e57' }} />
+        <span className="is-ok">
+          <i />
           {counts.connected} Connected
         </span>
-        <span style={{ color: '#d64545' }}>
-          <i style={{ background: '#d64545' }} />
+        <span className="is-err">
+          <i />
           {counts.error} Error
         </span>
-        <span style={{ color: '#c4843a' }}>
-          <i style={{ background: '#e0a15a' }} />
+        <span className="is-idle">
+          <i />
           {counts.disconnected} Not Connected
         </span>
       </div>
       <div className="mcp-status-bar" aria-hidden>
-        <b style={{ width: `${(counts.connected / total) * 100}%`, background: '#34c36a' }} />
-        <b style={{ width: `${(counts.error / total) * 100}%`, background: '#e35d5d' }} />
-        <b style={{ width: `${(counts.disconnected / total) * 100}%`, background: '#e0a15a' }} />
+        <b className="is-ok" style={{ width: `${(counts.connected / total) * 100}%` }} />
+        <b className="is-err" style={{ width: `${(counts.error / total) * 100}%` }} />
+        <b className="is-idle" style={{ width: `${(counts.disconnected / total) * 100}%` }} />
       </div>
     </div>
   );

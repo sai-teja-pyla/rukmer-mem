@@ -35,15 +35,15 @@ export function ConnectorIcon({ id }: { id: ConnectorId }) {
   if (id === 'grok') {
     return (
       <Svg>
-        <path d="M5 18.5 18.8 5.2M8.2 5.2h10.6v10.4" fill="none" stroke="#111" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M5 18.5 18.8 5.2M8.2 5.2h10.6v10.4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
       </Svg>
     );
   }
   if (id === 'cursor') {
     return (
       <Svg>
-        <path d="M12 3.4 19.2 7.4v9.2L12 20.6 4.8 16.6V7.4L12 3.4Z" fill="none" stroke="#111" strokeWidth="1.5" strokeLinejoin="round" />
-        <path d="M12 3.6V12l7.1 4.1M12 12 4.9 16.1" fill="none" stroke="#111" strokeWidth="1.4" />
+        <path d="M12 3.4 19.2 7.4v9.2L12 20.6 4.8 16.6V7.4L12 3.4Z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+        <path d="M12 3.6V12l7.1 4.1M12 12 4.9 16.1" fill="none" stroke="currentColor" strokeWidth="1.4" />
       </Svg>
     );
   }
@@ -69,8 +69,8 @@ export function ConnectorIcon({ id }: { id: ConnectorId }) {
   if (id === 'notion') {
     return (
       <Svg>
-        <rect x="5" y="4" width="14" height="16" rx="1.6" fill="#111" />
-        <path d="M9 8.2h2.1l3.8 7.4H17V8.2" fill="none" stroke="#fff" strokeWidth="1.5" />
+        <rect x="5" y="4" width="14" height="16" rx="1.6" fill="currentColor" />
+        <path className="mcp-icon-cutout" d="M9 8.2h2.1l3.8 7.4H17V8.2" fill="none" strokeWidth="1.5" />
       </Svg>
     );
   }
@@ -79,7 +79,7 @@ export function ConnectorIcon({ id }: { id: ConnectorId }) {
       <Svg>
         <path
           d="M12 3.4a8.6 8.6 0 0 0-2.7 16.8c.4.1.6-.2.6-.4v-1.5c-2.4.5-2.9-1-2.9-1-.4-1-1-1.3-1-1.3-.8-.6.1-.6.1-.6.9.1 1.4.9 1.4.9.8 1.4 2.1 1 2.6.8.1-.6.3-1 .6-1.2-1.9-.2-3.9-1-3.9-4.3 0-.9.3-1.7.9-2.3-.1-.2-.4-1.1.1-2.3 0 0 .8-.2 2.4.9a8.2 8.2 0 0 1 4.4 0c1.6-1.1 2.4-.9 2.4-.9.5 1.2.2 2.1.1 2.3.6.6.9 1.4.9 2.3 0 3.3-2 4.1-3.9 4.3.3.3.6.8.6 1.6v2.4c0 .2.2.5.6.4A8.6 8.6 0 0 0 12 3.4Z"
-          fill="#111"
+          fill="currentColor"
         />
       </Svg>
     );

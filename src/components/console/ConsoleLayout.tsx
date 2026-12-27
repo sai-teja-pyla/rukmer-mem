@@ -240,7 +240,7 @@ export default function ConsoleLayout({ user, restoring = false }: ConsoleLayout
   const isConnectors = location.pathname.startsWith('/connectors');
 
   useLayoutEffect(() => {
-    document.body.style.backgroundColor = isConnectors ? '#f3efe8' : appearance === 'light' ? '#f4f5f7' : '#0a0a0b';
+    document.body.style.backgroundColor = appearance === 'light' ? '#f4f5f7' : '#0a0a0b';
   }, [appearance, isConnectors]);
 
   useEffect(() => {
@@ -694,7 +694,7 @@ export default function ConsoleLayout({ user, restoring = false }: ConsoleLayout
         )}
         <main
           className={`console-main flex-1 min-h-0 min-w-0 ${
-            isConnectors ? 'bg-[#f3efe8]' : 'bg-[#0f0f11]'
+            isConnectors && appearance === 'light' ? 'bg-[#f4f5f7]' : 'bg-[#0f0f11]'
           } ${
             isImmersive || isConnectors ? 'overflow-hidden p-0' : 'overflow-y-auto overflow-x-hidden overscroll-contain p-3 sm:p-4 md:p-5'
           }`}
