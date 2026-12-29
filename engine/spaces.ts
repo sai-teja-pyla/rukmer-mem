@@ -54,6 +54,31 @@ function sharedSpaces(actor: string) {
   return readableSpaces(actor).filter((space) => space.kind === 'team' || space.kind === 'org');
 }
 
+function isCustomTeam(teamId?: string) {
+  return !!teamId && getState().teams.find((team) => team.id === teamId)?.kind === 'custom';
+}
+
+function activeMemberCount(teamId: string) {
+  const seen = new Set<string>();
+  for (const member of getState().teamMembers) {
+    if (member.teamId !== teamId || member.status === 'removed' || member.status === 'pending') continue;
+    if (!activeTeamMember(member.uid, teamId)) continue;
+    seen.add(member.uid);
+  }
+  return seen.size;
+}
+
+/**
+ * General teams where the actor works with at least one other active member.
+ * A team brain the actor created alone is an Organization in the UI too, but
+ * nobody else can read it.
+ */
+function sharedGeneralTeams(actor: string) {
+  return readableSpaces(actor).filter(
+    (space) => space.kind === 'team' && !!space.teamId && !isCustomTeam(space.teamId) && activeMemberCount(space.teamId) > 1
+  );
+}
+
 function generalTeamForOrg(actor: string, orgId: string) {
   return readableSpaces(actor).find(
     (space) => space.kind === 'team' && space.orgId === orgId && (!space.teamId || getState().teams.find((team) => team.id === space.teamId)?.kind !== 'custom')
@@ -107,6 +132,18 @@ export function resolveWriteTag(actor: string, scope: string, requested?: string
   if (chosen?.kind === 'org' && chosen.orgId) {
     const team = generalTeamForOrg(actor, chosen.orgId);
     if (team) chosen = team;
+  }
+  // Someone who created their own team brain before joining a shared one is in
+  // two general teams. Organization saves used to land on whichever came first,
+  // usually their solo team, where teammates could never see them. When the
+  // chosen general team has no other members and the actor belongs to exactly
+  // one shared general team, store the memory on that shared team instead.
+  // A custom space (marketing, tech, founders) that was asked for explicitly stays.
+  if (chosen && chosen.kind === 'team' && chosen.teamId && !(isCustomTeam(chosen.teamId) && chosen.tag === asked)) {
+    if (activeMemberCount(chosen.teamId) <= 1) {
+      const shared = sharedGeneralTeams(actor);
+      if (shared.length === 1 && shared[0].teamId !== chosen.teamId) chosen = shared[0];
+    }
   }
   if (!chosen) return { tag: '', teamId: undefined as string | undefined, kind: 'team' as const };
   return {
