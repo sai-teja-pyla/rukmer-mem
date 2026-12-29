@@ -164,7 +164,9 @@ function tagOf(req: Request) {
   if ((scope === 'team' || scope === 'org') && !sessionId && !agentId) {
     const dest = resolveWriteTag(uid, 'team', raw);
     if (!dest.tag) throw Object.assign(new Error('Join an organization to use Organization memory'), { status: 403 });
-    if (raw.startsWith('tm_') && canAccessTag(uid, raw)) {
+    // resolveWriteTag already keeps an explicitly requested team the actor
+    // belongs to (including custom spaces), so use its destination.
+    if (raw.startsWith('tm_') && canAccessTag(uid, raw) && !dest.tag) {
       assertKey(req, raw, false);
       return raw;
     }
