@@ -209,8 +209,8 @@ export default function OverviewPage() {
       <h2 className="text-[16px] font-medium text-zinc-200 mt-8 mb-3">Explore</h2>
       <div className="grid md:grid-cols-3 gap-3">
         <ExploreCard to="/playground" icon={<Play size={16} />} title="Playground" subtitle="Ask what this account already remembers" />
-        <ExploreCard to="/import" icon={<Globe size={16} />} title="Import" subtitle="Add a file or note, then search it" />
-        <ExploreCard to="/memory-graph" icon={<FileText size={16} />} title="Memory graph" subtitle="See documents and facts after import" />
+        <ExploreCard to="/import" icon={<Globe size={16} />} title="Import" subtitle="Bring ChatGPT, Claude, or Grok history and see the risk report" />
+        <ExploreCard to="/import#risk" icon={<FileText size={16} />} title="Risk report" subtitle="See what your AIs already hold" />
       </div>
     </div>
   );

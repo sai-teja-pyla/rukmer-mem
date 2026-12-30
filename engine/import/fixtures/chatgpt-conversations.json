@@ -1,0 +1,61 @@
+[
+  {
+    "title": "Coffee and keys",
+    "create_time": 1735689600,
+    "update_time": 1735776000,
+    "conversation_id": "chat-coffee-1",
+    "current_node": "n4",
+    "mapping": {
+      "n0": { "id": "n0", "parent": null, "children": ["n1"], "message": null },
+      "n1": {
+        "id": "n1",
+        "parent": "n0",
+        "children": ["n2", "n2b"],
+        "message": {
+          "author": { "role": "user" },
+          "create_time": 1735689601,
+          "content": { "content_type": "text", "parts": ["I live in Austin and I prefer oat milk lattes."] }
+        }
+      },
+      "n2b": {
+        "id": "n2b",
+        "parent": "n1",
+        "children": [],
+        "message": {
+          "author": { "role": "user" },
+          "create_time": 1735689602,
+          "content": { "content_type": "text", "parts": ["This edited-away branch should not be imported."] }
+        }
+      },
+      "n2": {
+        "id": "n2",
+        "parent": "n1",
+        "children": ["n3"],
+        "message": {
+          "author": { "role": "assistant" },
+          "create_time": 1735689603,
+          "content": { "content_type": "text", "parts": ["Got it."] }
+        }
+      },
+      "n3": {
+        "id": "n3",
+        "parent": "n2",
+        "children": ["n4"],
+        "message": {
+          "author": { "role": "user" },
+          "create_time": 1735689604,
+          "content": { "content_type": "text", "parts": ["Thanks"] }
+        }
+      },
+      "n4": {
+        "id": "n4",
+        "parent": "n3",
+        "message": {
+          "author": { "role": "user" },
+          "create_time": 1735689605,
+          "content": { "content_type": "text", "parts": ["Please remember that my SSN is 078-05-1120 and my api_key=sk-abcdefghijklmnopqrstuvwxyz1234"] }
+        }
+      }
+    }
+  }
+]

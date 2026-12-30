@@ -10,6 +10,15 @@ dotenv.config({ path: path.join(__dirname, '..', '.env') });
 
 const app = express();
 app.use(securityMiddleware);
+app.use('/v4/history/upload', (req, res, next) => {
+  const declared = Number(req.headers['content-length'] || 0);
+  if (declared > 1024 * 1024 * 1024) {
+    res.status(413).json({ error: 'This file is larger than 1 GB. Export a smaller archive or upload the JSON files directly.' });
+    return;
+  }
+  next();
+});
+app.use('/v4/history/upload', express.raw({ type: '*/*', limit: '1gb' }));
 app.use(express.json({ limit: '40mb' }));
 app.use(express.urlencoded({ extended: true, limit: '40mb' }));
 mountMemoryEngine(app);

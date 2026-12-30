@@ -1,0 +1,40 @@
+{
+  "conversations": [
+    {
+      "conversation": { "id": "grok-1", "title": "Travel plans", "create_time": "2026-04-02T12:00:00.000Z" },
+      "responses": [
+        {
+          "response": {
+            "id": "r1",
+            "sender": "human",
+            "message": "I live in Denver and I prefer window seats.",
+            "create_time": { "$date": { "$numberLong": "1775131200000" } }
+          }
+        },
+        {
+          "response": {
+            "id": "r2",
+            "parent_response_id": "r1",
+            "sender": "ASSISTANT",
+            "message": "Window seats it is.",
+            "create_time": { "$date": { "$numberLong": "1775131205000" } }
+          }
+        },
+        {
+          "response": {
+            "id": "r3",
+            "parent_response_id": "r2",
+            "sender": "human",
+            "message": "ok",
+            "create_time": { "$date": { "$numberLong": "1775131210000" } }
+          }
+        }
+      ]
+    },
+    {
+      "id": "grok-2",
+      "title": "Unknown shape",
+      "responses": [{ "sender": "human" }]
+    }
+  ]
+}

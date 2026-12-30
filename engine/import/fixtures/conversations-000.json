@@ -1,0 +1,27 @@
+[
+  {
+    "title": "Numbered export part",
+    "create_time": 1735689700,
+    "conversation_id": "chat-numbered-1",
+    "current_node": "b2",
+    "mapping": {
+      "b1": {
+        "id": "b1",
+        "parent": null,
+        "message": {
+          "author": { "role": "user" },
+          "create_time": 1735689701,
+          "content": { "parts": ["I work at Rukmer and I am building Heed."] }
+        }
+      },
+      "b2": {
+        "id": "b2",
+        "parent": "b1",
+        "message": {
+          "author": { "role": "assistant" },
+          "content": { "parts": ["Noted."] }
+        }
+      }
+    }
+  }
+]

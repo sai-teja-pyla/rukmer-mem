@@ -43,6 +43,15 @@ import { memorySpaceLabel, readTagsFor, resolveWriteTag } from './spaces.js';
 import { mountTeamRoutes } from './teams.js';
 import { addOrgMember, closeSession, createOrg, listOrgs, scopeTagsFor } from './scopes.js';
 import { importConnector } from './connectors.js';
+import {
+  confirmHistoryImport,
+  getHistorySession,
+  latestRiskReport,
+  startHistoryImport,
+  updateHistorySession,
+} from './import/session.js';
+import { assertHistorySize, readUploadToBuffer } from './import/zip.js';
+import type { NamedFile } from './import/types.js';
 import { applyDecay, buildProfile } from './memory.js';
 import { connectedAppsFor, mountOauth } from './oauth.js';
 import { browserConnectorView, claimBrowserPair, createBrowserPair, forgetBrowserMemories } from './browserConnector.js';
@@ -1339,6 +1348,100 @@ export function mountMemoryEngine(app: Express) {
       state.connectorRequests.unshift(row);
       await persistNow();
       res.json({ ok: true, id: row.id });
+    } catch (e: any) {
+      fail(res, e);
+    }
+  });
+
+  app.post('/v4/history/parse', async (req, res) => {
+    try {
+      const files = Array.isArray(req.body?.files) ? req.body.files : [];
+      const named: NamedFile[] = files.map((file: { name?: string; text?: string; zipBase64?: string }) => {
+        if (file?.zipBase64) {
+          const bytes = Buffer.from(String(file.zipBase64), 'base64');
+          assertHistorySize(bytes.length);
+          return { name: String(file.name || 'export.zip'), bytes };
+        }
+        return { name: String(file?.name || 'upload.json'), text: String(file?.text || '') };
+      });
+      const out = await startHistoryImport({
+        uid: uidOf(req),
+        files: named,
+        chatgptMemories: String(req.body?.chatgptMemories || ''),
+      });
+      res.json(out);
+    } catch (e: any) {
+      fail(res, e);
+    }
+  });
+
+  app.post('/v4/history/upload', async (req, res) => {
+    try {
+      const declared = Number(req.headers['content-length'] || 0);
+      if (declared) assertHistorySize(declared);
+      const bytes = Buffer.isBuffer(req.body)
+        ? req.body
+        : await readUploadToBuffer(req);
+      assertHistorySize(bytes.length);
+      const name = String(req.headers['x-rukmer-filename'] || req.query?.name || 'export.zip');
+      const memories = String(req.headers['x-rukmer-chatgpt-memories'] || req.query?.chatgptMemories || '');
+      const out = await startHistoryImport({
+        uid: uidOf(req),
+        files: [{ name, bytes }],
+        chatgptMemories: memories,
+      });
+      res.json(out);
+    } catch (e: any) {
+      fail(res, e);
+    }
+  });
+
+  app.get('/v4/history/session/:id', (req, res) => {
+    try {
+      const session = getHistorySession(uidOf(req), String(req.params.id || ''));
+      if (!session) return res.status(404).json({ error: 'Import session not found' });
+      res.json(session);
+    } catch (e: any) {
+      fail(res, e);
+    }
+  });
+
+  app.patch('/v4/history/session/:id', (req, res) => {
+    try {
+      const session = updateHistorySession(uidOf(req), String(req.params.id || ''), Array.isArray(req.body?.candidates) ? req.body.candidates : []);
+      if (!session) return res.status(404).json({ error: 'Import session not found' });
+      res.json(session);
+    } catch (e: any) {
+      fail(res, e);
+    }
+  });
+
+  app.post('/v4/history/confirm', async (req, res) => {
+    try {
+      const id = String(req.body?.sessionId || '');
+      if (Array.isArray(req.body?.candidates)) {
+        const current = getHistorySession(uidOf(req), id);
+        const submitted = req.body.candidates as { id: string; selected?: boolean; text?: string; destination?: 'personal' | 'organization' }[];
+        const seen = new Set(submitted.map((row) => row.id));
+        const merged = [
+          ...submitted,
+          ...((current?.candidates || []) as { id: string }[])
+            .filter((row) => !seen.has(row.id))
+            .map((row) => ({ id: row.id, selected: false })),
+        ];
+        updateHistorySession(uidOf(req), id, merged);
+      }
+      const out = await confirmHistoryImport(uidOf(req), id);
+      res.json(out);
+    } catch (e: any) {
+      fail(res, e);
+    }
+  });
+
+  app.get('/v4/history/risk', (req, res) => {
+    try {
+      const report = latestRiskReport(uidOf(req));
+      res.json({ report });
     } catch (e: any) {
       fail(res, e);
     }
