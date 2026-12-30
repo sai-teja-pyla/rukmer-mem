@@ -110,6 +110,24 @@ export const engine = {
   complete: (body: any, headers?: Record<string, string>) =>
     req('/v1/chat/completions', { method: 'POST', headers, body: JSON.stringify(body) }),
   importConnector: (body: any) => req('/v4/connectors/import', { method: 'POST', body: JSON.stringify(body) }),
+  historyParse: (body: { files: { name: string; text?: string; zipBase64?: string }[]; chatgptMemories?: string }) =>
+    req('/v4/history/parse', { method: 'POST', body: JSON.stringify(body) }),
+  historyUpload: async (file: File, chatgptMemories = '') => {
+    const headers = await authHeaders();
+    delete headers['Content-Type'];
+    headers['x-rukmer-filename'] = file.name;
+    if (chatgptMemories) headers['x-rukmer-chatgpt-memories'] = chatgptMemories.slice(0, 20000);
+    const res = await fetch('/v4/history/upload', { method: 'POST', headers, body: file });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Could not upload that export');
+    return data;
+  },
+  historySession: (id: string) => req(`/v4/history/session/${encodeURIComponent(id)}`),
+  historyPatch: (id: string, candidates: unknown[]) =>
+    req(`/v4/history/session/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ candidates }) }),
+  historyConfirm: (body: { sessionId: string; candidates: unknown[] }) =>
+    req('/v4/history/confirm', { method: 'POST', body: JSON.stringify(body) }),
+  historyRisk: () => req('/v4/history/risk'),
   connectorApps: () => req('/v4/connectors/apps'),
   browserConnector: () => req('/v4/connectors/browser'),
   pairBrowser: () => req('/v4/connectors/browser/pair', { method: 'POST', body: JSON.stringify({}) }),

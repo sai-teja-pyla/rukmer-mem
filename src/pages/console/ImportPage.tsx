@@ -5,11 +5,12 @@ import { PageHeader, DocLink, Panel, PrimaryButton, GhostButton, Skeleton, Statu
 import { engine } from '../../services/engineClient';
 import type { UserProfile } from '../../types';
 import { homeTag as makeHomeTag } from '../../services/tenancy';
-import { importTitle, isChatDump } from '../../services/importTitle';
+import { isChatDump } from '../../services/importTitle';
+import { PASTE_LIMIT, pasteHint, stagePaste, type StagedImport } from '../../services/importPaste';
 import { spaceLabel } from '../../services/spaceLabel';
+import { HistoryImport } from './HistoryImport';
 
 const TYPES = ['TXT', 'MD', 'JSON', 'CSV', 'HTML', 'PDF', 'PNG', 'JPG'];
-const PASTE_LIMIT = 50000;
 
 export function urlMessage(value: string) {
   const trimmed = value.trim();
@@ -31,7 +32,7 @@ export default function ImportPage() {
   const [pasteText, setPasteText] = useState('');
   const [pasteTitle, setPasteTitle] = useState('');
   const [pasteHint, setPasteHint] = useState('');
-  const [staged, setStaged] = useState<{ title: string; text?: string; pdfBase64?: string; imageBase64?: string; mime?: string; source: string }[]>([]);
+  const [staged, setStaged] = useState<StagedImport[]>([]);
   const [tag, setTag] = useState(mine);
   const [tags, setTags] = useState<string[]>(mine ? [mine] : []);
   const [task, setTask] = useState<'memory' | 'rag'>('memory');
@@ -46,7 +47,6 @@ export default function ImportPage() {
   const [openDoc, setOpenDoc] = useState<any>(null);
   const [openError, setOpenError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [pasteBusy, setPasteBusy] = useState(false);
   const [pasteMessage, setPasteMessage] = useState('');
   const [status, setStatus] = useState('');
   const readerRef = useRef<HTMLDivElement>(null);
@@ -125,7 +125,7 @@ export default function ImportPage() {
 
   const addFiles = async (list: FileList | null) => {
     if (!list) return;
-    const next: { title: string; text?: string; pdfBase64?: string; imageBase64?: string; mime?: string; source: string }[] = [];
+    const next: StagedImport[] = [];
     const toB64 = async (file: File) => {
       const bytes = new Uint8Array(await file.arrayBuffer());
       let binary = '';
@@ -177,49 +177,28 @@ export default function ImportPage() {
   };
 
   const explainPaste = () => {
-    const message = pasteText.trim() ? '' : 'Enter some text';
-    setPasteHint(message);
-    return message;
+    const message = pasteHint(pasteText);
+    setPasteHint(message === 'Enter some text' && !pasteText ? '' : message);
+    return pasteHint(pasteText);
   };
 
-  const savePaste = async () => {
-    if (pasteBusy) return;
-    if (explainPaste()) return;
-    if (pasteText.length > PASTE_LIMIT) {
-      setPasteHint('Keep it under 50,000 characters');
+  const addPaste = () => {
+    const message = pasteHint(pasteText);
+    if (message) {
+      setPasteHint(message);
       return;
     }
-    const title = importTitle(pasteTitle, pasteText);
-    setPasteBusy(true);
-    setPasteMessage('Saving…');
-    try {
-      await engine.ingest({
-        text: pasteText.slice(0, PASTE_LIMIT),
-        title,
-        containerTag: tag,
-        task,
-        source: 'paste',
-      });
-      setPasteText('');
-      setPasteTitle('');
-      setPasteHint('');
-      const listed = await refresh();
-      if (listed.error) {
-        setPasteMessage(`Saved '${title}', but the list did not refresh.`);
-      } else {
-        setPasteMessage(`Saved '${title}'`);
-        if (listed.documents[0]?.id) openFile(listed.documents[0].id, listed.documents[0]);
-      }
-    } catch (e: any) {
-      setPasteMessage(e.message || 'Could not save');
-    } finally {
-      setPasteBusy(false);
-    }
+    const item = stagePaste(pasteTitle, pasteText);
+    setStaged((p) => [...p, item]);
+    setPasteText('');
+    setPasteTitle('');
+    setPasteHint('');
+    setPasteMessage(`Staged '${item.title}'`);
   };
 
   const runImport = async () => {
     if (!staged.length) {
-      setStatus('Add a file first');
+      setStatus('Add a file or paste first');
       return;
     }
     setBusy(true);
@@ -244,10 +223,11 @@ export default function ImportPage() {
         title="Import"
         subtitle={
           <>
-            Add content to your memory layer. <DocLink section="import">What you can add ↗</DocLink>
+            Bring ChatGPT, Claude, or Grok history in one step, or add a file, URL, or note. <DocLink section="import">What you can add ↗</DocLink>
           </>
         }
       />
+      <HistoryImport homeTag={mine} />
       {openId ? (
         <div ref={readerRef}>
         <Panel className="p-4 mb-3">
@@ -372,11 +352,11 @@ export default function ImportPage() {
               <p className="text-[12px] text-zinc-500">{pasteText.length.toLocaleString()} / 50,000</p>
               <span className="relative inline-flex">
                 <GhostButton
-                  disabled={!pasteText.trim() || pasteBusy}
-                  title={!pasteText.trim() ? 'Enter some text' : pasteBusy ? 'Saving…' : 'Save'}
-                  onClick={() => void savePaste()}
+                  disabled={!pasteText.trim()}
+                  title={!pasteText.trim() ? 'Enter some text' : 'Add'}
+                  onClick={addPaste}
                 >
-                  {pasteBusy ? 'Saving…' : 'Save'}
+                  Add
                 </GhostButton>
                 {!pasteText.trim() && (
                   <button
@@ -440,11 +420,11 @@ export default function ImportPage() {
             <div className="flex items-center justify-between px-4 py-3">
               <p className="text-[11px] tracking-[0.12em] text-zinc-500">{staged.length ? `${staged.length} staged` : 'NOTHING STAGED YET'}</p>
               <div className="flex items-center gap-3">
-                {!staged.length ? <p className="text-[12px] text-zinc-500">Add a file first</p> : null}
+                {!staged.length ? <p className="text-[12px] text-zinc-500">Add a file or paste first</p> : null}
                 <PrimaryButton
                   onClick={runImport}
                   disabled={!staged.length || busy}
-                  title={!staged.length ? 'Add a file first' : busy ? 'Working…' : 'Import'}
+                  title={!staged.length ? 'Add a file or paste first' : busy ? 'Working…' : 'Import'}
                 >
                   {busy ? 'Working…' : 'Import'}
                 </PrimaryButton>

@@ -134,7 +134,7 @@ export function bucketFor(path: string) {
   if (path.includes('/governance/forget') || path.includes('/memories') || path.includes('/account/reset')) return 'forget';
   if (path.includes('/export')) return 'export';
   if (path.includes('/search') || path.includes('/inject') || path.includes('/chat') || path.includes('/consolidate')) return 'search';
-  if (path.includes('/documents') || path.includes('/remember') || path.includes('/connectors') || path.includes('/tools/execute')) return 'write';
+  if (path.includes('/documents') || path.includes('/remember') || path.includes('/connectors') || path.includes('/tools/execute') || path.includes('/history')) return 'write';
   if (path.startsWith('/oauth') || path.includes('/keys') || path.includes('/loi-accepted')) return 'auth';
   if (path.includes('/v4/teams')) return 'team';
   if (path.includes('/governance') || path.includes('/orgs')) return 'admin';

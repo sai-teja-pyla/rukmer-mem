@@ -19,6 +19,7 @@
     "team-brain": "tsx engine/team-brain-test.ts",
     "org-invite": "tsx engine/org-invite-test.ts",
     "org-cross-member": "tsx engine/org-cross-member-test.ts",
+    "history-import": "tsx engine/history-import-test.ts",
     "graph-routes": "tsx engine/graph-routes-test.ts",
     "request-log": "tsx engine/request-log-test.ts",
     "tier1-upgrades": "tsx engine/tier1-upgrades-test.ts",

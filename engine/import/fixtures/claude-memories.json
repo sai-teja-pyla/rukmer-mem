@@ -1,0 +1,9 @@
+[
+  {
+    "account_uuid": "acct-1",
+    "conversations_memory": "The user lives in Boston.\nThe user prefers tea.",
+    "project_memories": {
+      "proj-9": "Purpose: ship Heed.\nThe team deadline is Friday."
+    }
+  }
+]
