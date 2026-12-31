@@ -177,7 +177,7 @@ const SECRET_PATTERNS = [
   /\bghp_[A-Za-z0-9]{20,}/g,
   /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
   /\bAIza[0-9A-Za-z\-_]{20,}/g,
-  /\b(?:password|passwd|api[_-]?key|secret|token)\s*[:=]\s*\S+/gi,
+  /\b(?:password|passwd|pwd|passcode|api[_-]?key|secret|token)\s*(?:[:=]|is)\s*\S+/gi,
 ];
 
 function maskCategory(text: string, category: 'credentials' | 'payment' | 'sensitive') {

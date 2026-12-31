@@ -64,6 +64,10 @@ const report = {
       nextStep: 'Delete this health information from the AI.',
     },
   ],
+  byProvider: [
+    { provider: 'chatgpt', findings: 2, contradictions: 1, critical: 2, high: 0, medium: 1, low: 0 },
+    { provider: 'claude', findings: 1, contradictions: 0, critical: 0, high: 1, medium: 0, low: 0 },
+  ],
   contradictions: [
     {
       id: 'r4',

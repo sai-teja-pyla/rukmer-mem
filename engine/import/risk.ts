@@ -1,7 +1,16 @@
 import { redactText } from '../governance.js';
 import { heuristicExtract } from '../llm.js';
 import { uid } from '../core.js';
-import type { CandidateProvenance, HistoryProvider, ParsedConversation, ParsedMemory, RiskFinding, RiskReport, RiskSeverity } from './types.js';
+import type {
+  CandidateProvenance,
+  HistoryProvider,
+  ParsedConversation,
+  ParsedMemory,
+  ProviderRiskBreakdown,
+  RiskFinding,
+  RiskReport,
+  RiskSeverity,
+} from './types.js';
 
 export type ScanSource = {
   text: string;
@@ -39,8 +48,8 @@ type Hit = { category: string; severity: RiskSeverity; value: string; nextStep: 
 const SECRET_RULES: { category: string; severity: RiskSeverity; pattern: RegExp; nextStep: string }[] = [
   { category: 'api_key', severity: 'critical', pattern: /\b(?:sk-[A-Za-z0-9]{16,}|rk_live_[A-Za-z0-9_-]{8,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z\-_]{20,})\b/g, nextStep: 'Rotate this key and delete the chat or memory that contains it.' },
   { category: 'private_key', severity: 'critical', pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]{20,2000}?-----END [A-Z ]*PRIVATE KEY-----/g, nextStep: 'Rotate this private key and delete every copy from the AI history.' },
-  { category: 'password', severity: 'critical', pattern: /\b(?:password|passwd|pwd|passcode)\s*[:=]\s*\S+/gi, nextStep: 'Change this password and delete the message from the AI.' },
-  { category: 'token', severity: 'critical', pattern: /\b(?:api[_-]?key|secret|token|bearer)\s*[:=]\s*\S+/gi, nextStep: 'Rotate this token and delete the message from the AI.' },
+  { category: 'password', severity: 'critical', pattern: /\b(?:password|passwd|pwd|passcode)\s*(?:[:=]|is)\s*\S+/gi, nextStep: 'Change this password and delete the message from the AI.' },
+  { category: 'token', severity: 'critical', pattern: /\b(?:api[_-]?key|secret|token|bearer)\s*(?:[:=]|is)\s*\S+/gi, nextStep: 'Rotate this token and delete the message from the AI.' },
   { category: 'ssn', severity: 'critical', pattern: /\b\d{3}-\d{2}-\d{4}\b/g, nextStep: 'Delete this government ID from the AI and watch for misuse.' },
   { category: 'ssn', severity: 'critical', pattern: /\b(?:ssn|social security(?: number)?)\s*[:=]?\s*\d{3}-?\d{2}-?\d{4}\b/gi, nextStep: 'Delete this government ID from the AI and watch for misuse.' },
   { category: 'passport', severity: 'high', pattern: /\bpassport(?:\s+number)?\s*[:=]?\s*[A-Z0-9]{6,12}\b/gi, nextStep: 'Delete this passport number from the AI.' },
@@ -81,10 +90,44 @@ export function detectSecrets(text: string): Hit[] {
   return hits;
 }
 
-export function redactForStore(tenantId: string, text: string) {
+function secretNeedles(text: string) {
+  const needles = new Set<string>();
+  for (const hit of detectSecrets(text)) {
+    const value = String(hit.value || '').trim();
+    if (value) needles.add(value);
+    const tail = value.split(/[:=\s]+/).filter(Boolean).pop();
+    if (tail && tail.length >= 4 && tail !== value) needles.add(tail.replace(/[.,;:!?]+$/g, ''));
+    const digits = value.replace(/\D/g, '');
+    if (digits.length >= 13) needles.add(digits);
+  }
+  return [...needles].filter((row) => row.length >= 4).sort((a, b) => b.length - a.length);
+}
+
+export function collectSecretNeedles(texts: string[]) {
+  const needles = new Set<string>();
+  for (const text of texts) {
+    for (const needle of secretNeedles(text)) needles.add(needle);
+  }
+  return [...needles].sort((a, b) => b.length - a.length);
+}
+
+export function redactKnownSecrets(text: string, needles: string[]) {
+  let next = String(text || '');
+  for (const needle of needles) {
+    if (!needle || needle.length < 4) continue;
+    if (next.includes(needle)) next = next.split(needle).join('[REDACTED]');
+  }
+  return next;
+}
+
+export function redactForStore(tenantId: string, text: string, needles: string[] = []) {
   const governed = redactText(tenantId, text);
   let next = governed.text;
   for (const hit of detectSecrets(next)) {
+    next = next.split(hit.value).join(`[REDACTED:${hit.category}]`);
+  }
+  next = redactKnownSecrets(next, needles.length ? needles : secretNeedles(text));
+  for (const hit of detectSecrets(text)) {
     next = next.split(hit.value).join(`[REDACTED:${hit.category}]`);
   }
   return { text: next, redacted: [...new Set([...governed.redacted, ...detectSecrets(text).map((hit) => hit.category)])] };
@@ -195,13 +238,65 @@ export function findContradictions(sources: ScanSource[]): RiskFinding[] {
   return findings;
 }
 
-export function buildRiskReport(sources: ScanSource[]): RiskReport {
+function sanitizeField(tenantId: string, value: string | undefined, needles: string[]) {
+  if (value == null) return value;
+  return redactForStore(tenantId, String(value), needles).text;
+}
+
+export function sanitizeFinding(tenantId: string, finding: RiskFinding, needles: string[]): RiskFinding {
+  return {
+    ...finding,
+    summary: sanitizeField(tenantId, finding.summary, needles) || '',
+    masked: sanitizeField(tenantId, finding.masked, needles) || '••••',
+    provider: sanitizeField(tenantId, finding.provider, needles) || finding.provider,
+    conversationTitle: finding.conversationTitle ? sanitizeField(tenantId, finding.conversationTitle, needles) : finding.conversationTitle,
+    conversationId: finding.conversationId ? sanitizeField(tenantId, finding.conversationId, needles) : finding.conversationId,
+    nextStep: sanitizeField(tenantId, finding.nextStep, needles) || '',
+  };
+}
+
+function providerBreakdown(findings: RiskFinding[], contradictions: RiskFinding[]): ProviderRiskBreakdown[] {
+  const map = new Map<string, ProviderRiskBreakdown>();
+  const bump = (provider: string, row: RiskFinding, kind: 'findings' | 'contradictions') => {
+    const key = provider || 'unknown';
+    const current = map.get(key) || { provider: key, findings: 0, contradictions: 0, critical: 0, high: 0, medium: 0, low: 0 };
+    current[kind] += 1;
+    current[row.severity] += 1;
+    map.set(key, current);
+  };
+  for (const row of findings) bump(String(row.provider), row, 'findings');
+  for (const row of contradictions) bump(String(row.provider), row, 'contradictions');
+  return [...map.values()].sort((a, b) => a.provider.localeCompare(b.provider));
+}
+
+export function sanitizeRiskReport(tenantId: string, report: RiskReport, needles: string[] = []): RiskReport {
+  const findings = (report.findings || []).map((row) => sanitizeFinding(tenantId, row, needles));
+  const contradictions = (report.contradictions || []).map((row) => sanitizeFinding(tenantId, row, needles));
+  const all = [...findings, ...contradictions];
+  const counts = { critical: 0, high: 0, medium: 0, low: 0, total: all.length };
+  for (const row of all) counts[row.severity] += 1;
+  return {
+    generatedAt: report.generatedAt,
+    counts,
+    findings,
+    contradictions,
+    byProvider: providerBreakdown(findings, contradictions),
+  };
+}
+
+export function reportContainsRawSecrets(report: unknown, needles: string[]) {
+  const blob = JSON.stringify(report || {});
+  return needles.some((needle) => needle && blob.includes(needle));
+}
+
+export function buildRiskReport(sources: ScanSource[], tenantId = ''): RiskReport {
+  const needles = collectSecretNeedles(sources.flatMap((source) => [source.text, source.conversationTitle || '']));
   const findings = findingsFromSources(sources);
   const contradictions = findContradictions(sources);
   const all = [...findings, ...contradictions];
   const counts = { critical: 0, high: 0, medium: 0, low: 0, total: all.length };
   for (const row of all) counts[row.severity] += 1;
-  return { generatedAt: new Date().toISOString(), counts, findings, contradictions };
+  return sanitizeRiskReport(tenantId, { generatedAt: new Date().toISOString(), counts, findings, contradictions }, needles);
 }
 
 export function sourcesFromParsed(conversations: ParsedConversation[], memories: ParsedMemory[]): ScanSource[] {

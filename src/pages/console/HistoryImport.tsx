@@ -30,6 +30,7 @@ type Report = {
   counts?: { critical: number; high: number; medium: number; low: number; total: number };
   findings?: Finding[];
   contradictions?: Finding[];
+  byProvider?: { provider: string; findings: number; contradictions: number; critical: number; high: number; medium: number; low: number }[];
 };
 
 const PROVIDERS = [
@@ -176,9 +177,30 @@ export function HistoryImport({
       setSavedNote(`Saved ${data.saved || 0} memories. Personal items stay private.`);
       setReport(data.report || report);
       setSessionId('');
+      setCandidates([]);
       setStep('risk');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save those memories');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancelReview = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      if (sessionId) await engine.historyCancel(sessionId);
+      setSessionId('');
+      setCandidates([]);
+      setWarnings([]);
+      setSavedNote('');
+      const latest = await engine.historyRisk().catch(() => null);
+      setReport(latest?.report || null);
+      setStep('import');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not cancel that import');
     } finally {
       setBusy(false);
     }
@@ -283,7 +305,7 @@ export function HistoryImport({
       {step === 'review' ? (
         <Panel className="p-4">
           <p className="text-[14px] font-medium text-zinc-100">Review before save</p>
-          <p className="text-[12.5px] text-zinc-500 mt-1">Nothing is stored until you confirm. Personal stays private to you{homeTag ? '' : ''}.</p>
+          <p className="text-[12.5px] text-zinc-500 mt-1">Nothing from this upload is saved as memory until you confirm. Secrets stay masked. Cancel discards the pending review. Personal stays private to you{homeTag ? '' : ''}.</p>
           {warnings.length ? (
             <div className="mt-3 space-y-1">
               {warnings.map((warning) => (
@@ -347,6 +369,9 @@ export function HistoryImport({
             <GhostButton onClick={() => setStep('risk')} disabled={!report}>
               See risk report
             </GhostButton>
+            <GhostButton onClick={() => void cancelReview()} disabled={busy}>
+              Cancel
+            </GhostButton>
           </div>
         </Panel>
       ) : null}
@@ -387,6 +412,16 @@ function RiskReportView({ report, savedNote }: { report: Report | null; savedNot
             </div>
           ))}
         </div>
+        {(report.byProvider || []).length ? (
+          <div className="mt-4 space-y-2">
+            <p className="text-[12px] tracking-[0.08em] text-zinc-500">By provider</p>
+            {(report.byProvider || []).map((row) => (
+              <p key={row.provider} className="text-[12.5px] text-zinc-300">
+                {providerName(row.provider)} · {row.findings} sensitive · {row.contradictions} conflicting
+              </p>
+            ))}
+          </div>
+        ) : null}
         <div className="mt-4 space-y-2">
           {rows.length === 0 ? <p className="text-[13px] text-zinc-500">No sensitive items or contradictions were found.</p> : null}
           {rows.map((row) => (

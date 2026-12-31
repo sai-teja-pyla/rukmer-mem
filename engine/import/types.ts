@@ -74,11 +74,44 @@ export type RiskFinding = {
   nextStep: string;
 };
 
+export type ProviderRiskBreakdown = {
+  provider: string;
+  findings: number;
+  contradictions: number;
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+};
+
 export type RiskReport = {
   generatedAt: string;
   counts: Record<RiskSeverity, number> & { total: number };
   findings: RiskFinding[];
   contradictions: RiskFinding[];
+  byProvider?: ProviderRiskBreakdown[];
+};
+
+export type HistorySessionRec = {
+  id: string;
+  uid: string;
+  createdAt: string;
+  updatedAt: string;
+  expiresAt: string;
+  provider: ParseResult['provider'];
+  files: string[];
+  warnings: ParseWarning[];
+  conversations: number;
+  memories: number;
+  candidates: ImportCandidate[];
+  report: RiskReport;
+};
+
+export type HistoryRiskReportRec = {
+  id: string;
+  uid: string;
+  updatedAt: string;
+  report: RiskReport;
 };
 
 export const MAX_HISTORY_BYTES = 1024 * 1024 * 1024;

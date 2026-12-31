@@ -240,8 +240,8 @@ export default function AgentsMcpPage() {
           (prefers, works_at, lives_in) scoped by containerTag.
         </p>
         <p>
-          <span className="text-zinc-200">Not stored as memory:</span> provider account history, model weights, or
-          throwaway chat questions.
+          <span className="text-zinc-200">Not stored as memory:</span> a full provider account history dump, model weights, or
+          throwaway chat questions. An optional history export is reviewed first, and only confirmed memories are saved.
         </p>
         <p>
           <span className="text-zinc-200">Flow:</span> ingest → extract facts → hybrid retrieve → inject into the

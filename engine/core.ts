@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import type { HistoryRiskReportRec, HistorySessionRec } from './import/types.js';
 
 export type ContainerTag = string;
 export type MemoryScope = 'user' | 'session' | 'agent' | 'org';
@@ -307,6 +308,8 @@ export interface EngineState {
   erasures: ErasureRec[];
   tombstones: TombstoneRec[];
   connectorRequests?: { id: string; at: string; uid: string; email?: string; tool: string; useCase: string }[];
+  historySessions: HistorySessionRec[];
+  historyRiskReports: HistoryRiskReportRec[];
   rev: number;
 }
 
@@ -339,6 +342,8 @@ function empty(): EngineState {
     erasures: [],
     tombstones: [],
     connectorRequests: [],
+    historySessions: [],
+    historyRiskReports: [],
     rev: 0,
   };
 }
@@ -824,6 +829,8 @@ function memorySignature(snapshot: EngineState) {
     retention: pick(snapshot.retentionPolicies, (row) => row.id),
     redaction: pick(snapshot.redactionPolicies, (row) => [row.tenantId, row.credentials, row.payment, row.sensitive]),
     connectors: pick(snapshot.connectorRequests, (row) => row.id),
+    historySessions: pick(snapshot.historySessions, (row) => [row.id, row.uid, row.updatedAt, row.expiresAt]),
+    historyRiskReports: pick(snapshot.historyRiskReports, (row) => [row.id, row.uid, row.updatedAt]),
   });
 }
 
@@ -869,6 +876,8 @@ export function mergeStoredState(local: Partial<EngineState>, remote: Partial<En
     indexRows(local.connectorRequests, remote.connectorRequests, (row) => row.id, localRev, remoteRev, tombs),
     2000
   );
+  merged.historySessions = indexRows(local.historySessions, remote.historySessions, (row) => row.id, localRev, remoteRev, tombs);
+  merged.historyRiskReports = indexRows(local.historyRiskReports, remote.historyRiskReports, (row) => row.id, localRev, remoteRev, tombs);
   merged.rev = opts?.bumpRev === false ? Math.max(remoteRev, localRev) : Math.max(remoteRev, localRev) + 1;
   return merged;
 }
@@ -976,6 +985,8 @@ function shapeState() {
   state.erasures = state.erasures || [];
   state.tombstones = state.tombstones || [];
   state.connectorRequests = state.connectorRequests || [];
+  state.historySessions = state.historySessions || [];
+  state.historyRiskReports = state.historyRiskReports || [];
   state.documents = state.documents || [];
   state.chunks = state.chunks || [];
   state.entities = state.entities || [];

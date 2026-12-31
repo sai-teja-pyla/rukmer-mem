@@ -58,7 +58,7 @@
             <li>Complete Rukmer OAuth in the browser and choose <strong>Allow</strong>.</li>
             <li>Start a new Grok chat and ask Grok to search or save a memory in Heed.</li>
         </ol>
-        <p class="note">On Grok Business or Enterprise, a team admin may need to add the custom MCP server in the xAI console before members can connect it. Grok cannot import earlier grok.com threads into Heed. Memory is saved going forward when Grok calls Heed.</p>
+        <p class="note">On Grok Business or Enterprise, a team admin may need to add the custom MCP server in the xAI console before members can connect it. Connecting Grok over MCP does not pull earlier grok.com threads. To bring that history in, download the export and upload it on Import. Memory is also saved going forward when Grok calls Heed.</p>
 
         <h2>What a successful connection looks like</h2>
         <ul>
@@ -66,7 +66,9 @@
             <li>The connected app appears in the Heed console under Agents / MCP.</li>
             <li>A memory saved from the client can be found later in the Heed console, subject to the space and visibility you chose.</li>
         </ul>
-        <p>Heed does not copy your old ChatGPT, Claude, or Grok conversations. Ask the assistant to remember a fact, or add memories in the Heed console.</p>
+        <h2>Import ChatGPT, Claude, or Grok history</h2>
+        <p>You can optionally upload an export of your ChatGPT, Claude, or Grok history on the Import page, or paste ChatGPT saved memories. Heed extracts candidate memories. You review them before anything is saved. Secrets are masked, and raw secret values are not stored. The original upload file is not retained after processing. Pending review data expires after 24 hours if you cancel or do not confirm. You can delete imported memories in the console.</p>
+        <p>Connecting an assistant over MCP still does not copy old conversations by itself. Ask the assistant to remember a fact, add memories in the Heed console, or upload an export on Import.</p>
 
         <h2>Troubleshooting OAuth and connection issues</h2>
         <h3>The browser never opens, or sign-in loops</h3>

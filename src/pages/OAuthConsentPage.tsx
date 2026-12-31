@@ -113,7 +113,7 @@ export default function OAuthConsentPage() {
         <p className="text-[13px] text-zinc-400 leading-relaxed mb-4">
           {redirect.includes('chromiumapp.org')
             ? 'The Rukmer browser extension wants to save pages you choose and search your private memory.'
-            : `${client} wants to search and save facts in your Rukmer space. Allow once. After that, ${client} can use this memory in new chats. It cannot import old conversations from other apps.`}
+            : `${client} wants to search and save facts in your Rukmer space. Allow once. After that, ${client} can use this memory in new chats. It cannot import old conversations from other apps. You can upload an export yourself on Import.`}
         </p>
         <p className="text-[13px] text-zinc-200 mb-2">Connecting {client}</p>
         {setupError ? <p className="text-[13px] text-red-400 mb-3">{setupError}</p> : null}
