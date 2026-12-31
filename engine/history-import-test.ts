@@ -20,7 +20,7 @@ delete process.env.VITE_GEMINI_API_KEY;
 setTeamInviteMailerForTests(async () => ({ success: true }));
 
 const { mountMemoryEngine } = await import('./routes.js');
-const { getState, loadState } = await import('./core.js');
+const { getState, loadState, mergeStoredState, persistNow } = await import('./core.js');
 const { parseChatgptFiles } = await import('./import/chatgpt.js');
 const { parseClaudeFiles } = await import('./import/claude.js');
 const { parseGrokFiles } = await import('./import/grok.js');
@@ -121,10 +121,34 @@ const report = buildRiskReport([
   { text: 'I live in Austin.', provider: 'chatgpt', conversationTitle: 'A', at: '2026-01-01T00:00:00.000Z' },
   { text: 'I live in Boston.', provider: 'claude', conversationTitle: 'B', at: '2026-02-01T00:00:00.000Z' },
   { text: secretText, provider: 'chatgpt', conversationTitle: 'Keys', at: '2026-01-02T00:00:00.000Z' },
-]);
+], 'u_importer');
 check('risk report counts severity', report.counts.critical >= 1 && report.counts.total >= 1);
 check('risk report flags contradictory locations', report.contradictions.some((row) => /Austin/.test(row.summary) && /Boston/.test(row.summary)));
 check('risk report masks values', report.findings.every((row) => !secretText.includes(row.masked) || row.masked.includes('•') || row.masked.includes('REDACTED')));
+
+const leakNeedles = [
+  'hunter2',
+  '078-05-1120',
+  'sk-abcdefghijklmnopqrstuvwxyz1234',
+  '4111 1111 1111 1111',
+  '4111111111111111',
+  'FakePassAlpha99',
+  'FakePassBeta88',
+  'sk-livehistoryimportkey9999',
+];
+const leakSources = [
+  { text: 'I decided that my password is FakePassAlpha99.', provider: 'chatgpt', conversationTitle: 'Login password: FakePassAlpha99', at: '2026-01-01T00:00:00.000Z' },
+  { text: 'I decided that my password is FakePassBeta88.', provider: 'claude', conversationTitle: 'Login password: FakePassBeta88', at: '2026-02-01T00:00:00.000Z' },
+  { text: 'I prefer sk-abcdefghijklmnopqrstuvwxyz1234', provider: 'chatgpt', conversationTitle: 'Keys', at: '2026-01-03T00:00:00.000Z' },
+  { text: 'I prefer sk-livehistoryimportkey9999', provider: 'claude', conversationTitle: 'Keys', at: '2026-02-03T00:00:00.000Z' },
+  { text: secretText, provider: 'chatgpt', conversationTitle: 'Wallet card 4111 1111 1111 1111', at: '2026-01-04T00:00:00.000Z' },
+];
+const leakReport = buildRiskReport(leakSources, 'u_secreporter');
+const leakJson = JSON.stringify(leakReport);
+check('conflicting memories are present for the secret fixture', leakReport.contradictions.length >= 1);
+check('risk report json never contains raw fixture secrets', leakNeedles.every((needle) => !leakJson.includes(needle)), leakNeedles.filter((needle) => leakJson.includes(needle)).join(','));
+check('every risk report section is present after sanitizing', !!leakReport.findings && !!leakReport.contradictions && Array.isArray(leakReport.byProvider) && leakReport.findings.every((row) => !!row.nextStep));
+check('plain risk report json never contains raw secrets', leakNeedles.every((needle) => !JSON.stringify(report).includes(needle) || needle.startsWith('Fake') || needle.startsWith('sk-live')));
 
 const staged = stagePaste('', 'Pasted import note for staging');
 check('paste helper stages text', staged.source === 'paste' && staged.text?.includes('Pasted import note'));
@@ -177,6 +201,81 @@ check('risk report is returned with the review session', parsed.body.report?.cou
 
 const listedBefore = await hit('POST', '/v3/documents/list', 'importer', { scope: 'private' });
 check('nothing is listed before confirm', !(listedBefore.body.documents || []).some((doc: { source?: string }) => doc.source === 'history-import'));
+const riskBefore = await hit('GET', '/v4/history/risk', 'importer');
+check('risk report is not saved before confirm', riskBefore.status === 200 && !riskBefore.body.report);
+
+const leakParse = await hit('POST', '/v4/history/parse', 'secreporter', {
+  files: [],
+  chatgptMemories: [
+    'I decided that my password is FakePassAlpha99.',
+    'I decided that my password is FakePassBeta88.',
+    'I prefer sk-abcdefghijklmnopqrstuvwxyz1234',
+    'I prefer sk-livehistoryimportkey9999',
+    secretText,
+  ].join('\n'),
+});
+check('secret fixture parse returns a review session', leakParse.status === 200 && !!leakParse.body.id);
+check('secret fixture parse response has no raw secrets', leakNeedles.every((needle) => !leakParse.text.includes(needle)), leakNeedles.filter((needle) => leakParse.text.includes(needle)).join(','));
+check('secret fixture contradictions stay masked', (leakParse.body.report?.contradictions || []).length >= 1 && leakNeedles.every((needle) => !JSON.stringify(leakParse.body.report).includes(needle)));
+const pendingBlob = JSON.stringify({
+  sessions: getState().historySessions,
+  reports: getState().historyRiskReports,
+  documents: getState().documents,
+});
+check('pending import records do not store raw secrets', leakNeedles.every((needle) => !pendingBlob.includes(needle)), leakNeedles.filter((needle) => pendingBlob.includes(needle)).join(','));
+const storeFile = path.join(dir, 'engine.json');
+const diskBeforeConfirm = fs.existsSync(storeFile) ? fs.readFileSync(storeFile, 'utf8') : '';
+check('durable store before confirm has no raw secrets', leakNeedles.every((needle) => !diskBeforeConfirm.includes(needle)));
+check('original upload is not written beside the store', !fs.readdirSync(dir).some((name) => /chatgpt|export|conversations|history-risk/i.test(name)));
+const leakRiskBefore = await hit('GET', '/v4/history/risk', 'secreporter');
+check('pre-confirm risk report is not durably saved', leakRiskBefore.status === 200 && !leakRiskBefore.body.report);
+
+getState().historySessions = [];
+getState().historyRiskReports = [];
+await loadState();
+const restored = await hit('GET', `/v4/history/session/${encodeURIComponent(leakParse.body.id)}`, 'secreporter');
+check('pending import survives a restart', restored.status === 200 && restored.body.id === leakParse.body.id);
+check('restarted session still hides raw secrets', leakNeedles.every((needle) => !restored.text.includes(needle)));
+
+const mergedPending = mergeStoredState(
+  { rev: 2, historySessions: getState().historySessions, historyRiskReports: [], tombstones: [] },
+  { rev: 3, historySessions: [], historyRiskReports: [], tombstones: [] }
+);
+check('a second instance keeps the pending import from the first', (mergedPending.historySessions || []).some((row) => row.id === leakParse.body.id && row.uid === 'secreporter'));
+
+const leakConfirm = await hit('POST', '/v4/history/confirm', 'secreporter', {
+  sessionId: leakParse.body.id,
+  candidates: (leakParse.body.candidates || []).map((row: { id: string; text: string }) => ({
+    id: row.id,
+    selected: true,
+    text: row.text,
+    destination: 'personal',
+  })),
+});
+check('confirm after restart saves the pending import', leakConfirm.status === 200 && leakConfirm.body.saved >= 1);
+check('confirm response has no raw secrets', leakNeedles.every((needle) => !leakConfirm.text.includes(needle)), leakNeedles.filter((needle) => leakConfirm.text.includes(needle)).join(','));
+const leakRisk = await hit('GET', '/v4/history/risk', 'secreporter');
+check('saved risk report stays available after confirm', leakRisk.status === 200 && leakRisk.body.report?.counts?.total >= 1);
+check('saved risk report json has no raw secrets', leakNeedles.every((needle) => !leakRisk.text.includes(needle) && !JSON.stringify(getState().historyRiskReports).includes(needle)));
+const diskAfterConfirm = fs.existsSync(storeFile) ? fs.readFileSync(storeFile, 'utf8') : '';
+check('durable store after confirm has no raw secrets', leakNeedles.every((needle) => !diskAfterConfirm.includes(needle)));
+
+const cancelParse = await hit('POST', '/v4/history/parse', 'canceller', {
+  files: [],
+  chatgptMemories: 'I decided that my password is FakePassAlpha99.\nI live in Austin.',
+});
+const cancelled = await hit('DELETE', `/v4/history/session/${encodeURIComponent(cancelParse.body.id)}`, 'canceller');
+const cancelledGet = await hit('GET', `/v4/history/session/${encodeURIComponent(cancelParse.body.id)}`, 'canceller');
+const cancelRisk = await hit('GET', '/v4/history/risk', 'canceller');
+check('cancel discards the pending import', cancelled.status === 200 && cancelledGet.status === 404);
+check('cancel does not save a risk report', cancelRisk.status === 200 && !cancelRisk.body.report);
+
+const privacyCopy = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../public/privacy.html'), 'utf8');
+const termsCopy = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../public/terms.html'), 'utf8');
+const supportCopy = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../public/support.html'), 'utf8');
+check('privacy policy describes optional history upload', /upload an export of your ChatGPT, Claude, or Grok history/.test(privacyCopy) && !/does not import your existing ChatGPT/.test(privacyCopy));
+check('terms describe optional history upload', /upload an export of your ChatGPT, Claude, or Grok history/.test(termsCopy) && !/does not import historical chats/.test(termsCopy));
+check('support page describes optional history upload', /upload an export of your ChatGPT, Claude, or Grok history/.test(supportCopy) && !/does not copy your old ChatGPT/.test(supportCopy));
 
 const confirm = await hit('POST', '/v4/history/confirm', 'importer', {
   sessionId: parsed.body.id,
@@ -201,6 +300,11 @@ check('owner can list Personal import memories', (ownerList.body.documents || []
 const risk = await hit('GET', '/v4/history/risk', 'importer');
 check('risk report stays available after import', risk.status === 200 && risk.body.report?.counts?.total >= 1);
 check('stored risk report does not contain raw secrets', !JSON.stringify(risk.body).includes('078-05-1120') && !JSON.stringify(risk.body).includes('sk-abcdefghijklmnopqrstuvwxyz1234'));
+await persistNow();
+getState().historyRiskReports = [];
+await loadState();
+const riskAfterRestart = await hit('GET', '/v4/history/risk', 'importer');
+check('saved risk report survives a restart', riskAfterRestart.status === 200 && riskAfterRestart.body.report?.counts?.total >= 1);
 
 const boot = await hit('POST', '/v4/teams/bootstrap', 'orguser', { orgName: 'Rukmer', displayName: 'Org User' }, 'orguser@example.com');
 check('organization bootstrap for import destination', boot.status === 200 && !!boot.body.team?.id);

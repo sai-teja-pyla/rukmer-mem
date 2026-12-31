@@ -116,7 +116,7 @@ export default function DocsPage() {
           <section id="import" className="scroll-mt-8">
             <h2 className={`text-2xl font-bold mb-4 ${theme.header}`}>Import</h2>
             <p>Import adds files, URLs, and pasted text to the container tag you select. Drop a file, paste a URL, or paste up to 50,000 characters with an optional title. Pasted text is staged with files and saved when Import runs. Finished documents show in that tag’s file list.</p>
-            <p className="mt-4">You can also upload a ChatGPT, Claude, or Grok export. Heed extracts durable memories, lets you review them, and then shows a risk report of sensitive data those AIs already hold. Nothing from that history is saved until you confirm. Personal memories stay private.</p>
+            <p className="mt-4">You can also upload a ChatGPT, Claude, or Grok export. Heed extracts durable memories, lets you review them, and then shows a risk report of sensitive data those AIs already hold. Nothing from that history is saved until you confirm. Secrets stay masked, raw secret values are not stored, and the original upload file is not retained after processing. You can delete imported memories later. Personal memories stay private.</p>
             <p className="mt-4">A tag with no stored documents says so only after the list has loaded. Processing jobs stay in their own list until they finish.</p>
           </section>
 

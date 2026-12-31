@@ -44,6 +44,7 @@ import { mountTeamRoutes } from './teams.js';
 import { addOrgMember, closeSession, createOrg, listOrgs, scopeTagsFor } from './scopes.js';
 import { importConnector } from './connectors.js';
 import {
+  cancelHistoryImport,
   confirmHistoryImport,
   getHistorySession,
   latestRiskReport,
@@ -1406,11 +1407,21 @@ export function mountMemoryEngine(app: Express) {
     }
   });
 
-  app.patch('/v4/history/session/:id', (req, res) => {
+  app.patch('/v4/history/session/:id', async (req, res) => {
     try {
-      const session = updateHistorySession(uidOf(req), String(req.params.id || ''), Array.isArray(req.body?.candidates) ? req.body.candidates : []);
+      const session = await updateHistorySession(uidOf(req), String(req.params.id || ''), Array.isArray(req.body?.candidates) ? req.body.candidates : []);
       if (!session) return res.status(404).json({ error: 'Import session not found' });
       res.json(session);
+    } catch (e: any) {
+      fail(res, e);
+    }
+  });
+
+  app.delete('/v4/history/session/:id', async (req, res) => {
+    try {
+      const ok = await cancelHistoryImport(uidOf(req), String(req.params.id || ''));
+      if (!ok) return res.status(404).json({ error: 'Import session not found' });
+      res.json({ ok: true });
     } catch (e: any) {
       fail(res, e);
     }
@@ -1429,7 +1440,7 @@ export function mountMemoryEngine(app: Express) {
             .filter((row) => !seen.has(row.id))
             .map((row) => ({ id: row.id, selected: false })),
         ];
-        updateHistorySession(uidOf(req), id, merged);
+        await updateHistorySession(uidOf(req), id, merged);
       }
       const out = await confirmHistoryImport(uidOf(req), id);
       res.json(out);

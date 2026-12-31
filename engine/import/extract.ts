@@ -50,7 +50,7 @@ export async function extractCandidates(input: {
     if (out.length >= MAX_CANDIDATES) break;
     pushCandidate(out, seen, memory.text, input.tenantId, {
       provider: memory.provider,
-      conversationTitle: memory.title,
+      conversationTitle: memory.title ? redactForStore(input.tenantId, memory.title).text : memory.title,
       at: memory.at,
       kind: 'memory',
     });
@@ -65,7 +65,7 @@ export async function extractCandidates(input: {
       const provenance = {
         provider: conv.provider,
         conversationId: conv.id,
-        conversationTitle: conv.title,
+        conversationTitle: redactForStore(input.tenantId, conv.title).text,
         at: message.at || conv.updatedAt || conv.createdAt,
         kind: 'chat' as const,
       };

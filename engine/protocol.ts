@@ -19,13 +19,13 @@ export const MEMORY_PROTOCOL = {
   },
   doesNotStore: [
     'The LLM itself or its weights',
-    'Your ChatGPT / Claude / Grok account history',
+    'A full ChatGPT / Claude / Grok account history dump (optional exports are reviewed first, and the original upload is not retained)',
     'Every chat turn as a graph node (questions and filler are skipped)',
     'Customer memory as training data for Rukmer or provider models',
   ],
   connect: {
     userFacing: 'Connect Claude, ChatGPT, Gemini, or Grok as MCP / custom connectors. No provider API keys.',
-    cannot: 'Those products do not expose chat-session or history APIs, so Rukmer cannot import old threads. Memory is written going forward when the app calls searchMemories / addMemory.',
+    cannot: 'Those products do not expose chat-session or history APIs, so a connected client cannot pull old threads. You can optionally upload a ChatGPT, Claude, or Grok export on Import, review the extracted memories, and save only what you confirm. Secrets are masked and raw secret values are not stored. Memory is also written going forward when the app calls searchMemories / addMemory.',
     playground: 'Chat inside Rukmer Playground uses Rukmer-hosted model keys when configured. That is a new session, not their website history.',
   },
   flow: [

@@ -13,7 +13,7 @@
     <header>
         <a class="logo" href="/">HEED <span>BY RUKMER</span></a>
         <h1>Privacy Policy</h1>
-        <p class="last-updated">Last updated: December 26, 2026</p>
+        <p class="last-updated">Last updated: December 31, 2026</p>
         <nav class="nav-links" aria-label="Legal">
             <a href="/privacy.html">Privacy</a>
             <a href="/terms.html">Terms</a>
@@ -37,7 +37,7 @@
             <li>Optional connections to workplace tools you choose to link, such as Gmail, Google Drive, Slack, or Microsoft services.</li>
             <li>Team and organization spaces so you can keep personal memory private or share selected memory with people you invite.</li>
         </ul>
-        <p>Heed does not import your existing ChatGPT, Claude, or Grok chat history. Those products do not give us that history. Memory is written going forward when you, the console, or a connected client saves it.</p>
+        <p>You can optionally upload an export of your ChatGPT, Claude, or Grok history, or paste ChatGPT saved memories. Heed extracts candidate memories, and you review them before anything is saved. Secrets are masked in that review and in the risk report. Raw secret values are not stored. The original upload file is processed for that review and is not retained after processing. Pending review data expires after 24 hours if you do not confirm. You can delete imported memories in the console. Connected assistants still cannot pull old threads on their own. Memory is also written going forward when you, the console, or a connected client saves it.</p>
 
         <h2>3. Information we collect</h2>
         <h3>Account and authentication data</h3>
@@ -48,6 +48,7 @@
         <ul>
             <li>Memory text, titles, notes, and durable facts extracted from that content.</li>
             <li>Imported files, URLs, and pasted text, plus extracted text used for search.</li>
+            <li>Optional ChatGPT, Claude, or Grok history exports that you upload, the candidate memories extracted from them, a redacted risk report, and the memories you confirm.</li>
             <li>Embeddings, search indexes, container tags, visibility settings, source references, and related metadata.</li>
             <li>Team membership, invite status, and organization settings.</li>
         </ul>
@@ -95,7 +96,7 @@
         <p>We do not sell personal information. We do not use Customer Data or stored memory to train, fine-tune, or improve general-purpose or multi-tenant AI models for other customers, unless you explicitly opt in in writing. Processing needed to deliver the Service, including creating your own indexes, embeddings, and retrieved context, is permitted.</p>
 
         <h2>6. Redaction, visibility, and retention</h2>
-        <p>Before a write is stored, Heed can mask or reject credentials, payment card numbers, Social Security numbers, and a small set of special-category phrases, according to the redaction policy on the account.</p>
+        <p>Before a write is stored, Heed can mask or reject credentials, payment card numbers, Social Security numbers, and a small set of special-category phrases, according to the redaction policy on the account. History import uses the same masking. The review list, risk report, pending import record, and saved report keep masked or redacted values, not the raw secrets.</p>
         <p>Each memory has a visibility of private, team, or organization. Private memories are readable by the owner. Team and organization memories are readable by active members of that space. Removing a member ends that member’s access on later requests.</p>
         <p>Unless a tenant admin sets a different policy, default lifetimes are:</p>
         <ul>
@@ -127,7 +128,8 @@
         <h2>10. Your rights and choices</h2>
         <p>Depending on where you live, you may have rights to access, correct, export, delete, or restrict personal information, and to object to certain processing. You can:</p>
         <ul>
-            <li>Review and delete memories in the Heed console.</li>
+            <li>Review and delete memories in the Heed console, including memories saved from a history import.</li>
+            <li>Cancel a pending history import before confirm. The pending review is discarded and is not kept as saved memory.</li>
             <li>Export organization documents and current facts from Settings.</li>
             <li>Disconnect MCP clients and workplace apps.</li>
             <li>Reset stored memory for the account.</li>

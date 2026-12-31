@@ -125,6 +125,7 @@ export const engine = {
   historySession: (id: string) => req(`/v4/history/session/${encodeURIComponent(id)}`),
   historyPatch: (id: string, candidates: unknown[]) =>
     req(`/v4/history/session/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ candidates }) }),
+  historyCancel: (id: string) => req(`/v4/history/session/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   historyConfirm: (body: { sessionId: string; candidates: unknown[] }) =>
     req('/v4/history/confirm', { method: 'POST', body: JSON.stringify(body) }),
   historyRisk: () => req('/v4/history/risk'),
