@@ -30,6 +30,7 @@ import { checkUpload, sanitizeName, sanitizePlain } from './security.js';
 import { ensureIndex, rankTagged, relatedForMatches, tagCount, vectorDim, type MetaFilter, type Retrieval } from './search-index.js';
 import { memoryTextKey, needsMemory, selectMemories } from './relevance.js';
 import { assignGovernance, audit, canErase, canRead, eraseBulk, eraseMemory, findMemory, govOf, pickTeam, prepareWrite, teamContainer } from './governance.js';
+import { storedKey, storedText } from './storedText.js';
 
 export type SearchOpts = {
   containerTag?: string | null;
@@ -130,7 +131,7 @@ async function extractInto(tag: string, text: string, gov?: DocRec['gov'], origi
   for (const e of graph.entities || []) {
     const name = String(e.name || '').trim();
     if (!name) continue;
-    if (state.entities.some((x) => x.containerTag === tag && x.name.toLowerCase() === name.toLowerCase())) continue;
+    if (state.entities.some((x) => x.containerTag === tag && String(x.name || '').toLowerCase() === name.toLowerCase())) continue;
     state.entities.push({ id: uid('ent'), containerTag: tag, name, type: e.type || 'topic' });
   }
   const stamped = gov ? { ...gov, sourceRef: gov.sourceRef || docId || undefined } : gov;
@@ -943,7 +944,7 @@ export async function commitImportantMemory(input: {
   for (const e of graph.entities || []) {
     const name = String(e.name || '').trim();
     if (!name || !triples.some((t) => t.subject === name || t.object === name)) continue;
-    if (state.entities.some((x) => x.containerTag === tag && x.name.toLowerCase() === name.toLowerCase())) continue;
+    if (state.entities.some((x) => x.containerTag === tag && String(x.name || '').toLowerCase() === name.toLowerCase())) continue;
     state.entities.push({ id: uid('ent'), containerTag: tag, name, type: e.type || 'topic' });
   }
   const saved = upsertFacts(
@@ -1139,7 +1140,7 @@ export function listTags(uid?: string, scope: 'all' | 'private' | 'team' = 'all'
   const tags = [
     ...new Set([
       ...allowed,
-      ...state.documents.map((d) => d.containerTag),
+      ...state.documents.map((d) => storedText(d.containerTag)).filter(Boolean),
     ]),
   ].filter(visible);
   const rows = tags.map((tag) => summarizeTag(tag, uid));
@@ -1149,7 +1150,7 @@ export function listTags(uid?: string, scope: 'all' | 'private' | 'team' = 'all'
   }
   if (uid && (scope === 'team' || scope === 'all')) {
     const teamOrgIds = new Set(spaces.filter((space) => space.kind === 'team' && space.orgId).map((space) => space.orgId));
-    return rows.filter((row) => !(row.tag.startsWith('org_') && teamOrgIds.has(row.tag) && !row.documents && !row.memories));
+    return rows.filter((row) => !(storedText(row.tag).startsWith('org_') && teamOrgIds.has(row.tag) && !row.documents && !row.memories));
   }
   return rows;
 }
@@ -1175,6 +1176,18 @@ export function readDocument(id: string, uid?: string) {
   };
 }
 
+function mentionIndex(docs: { id: string; title?: unknown; text?: unknown }[]) {
+  return docs.map((doc) => ({
+    id: doc.id,
+    hay: `${storedText(doc.title)}\n${storedText(doc.text)}`.toLowerCase(),
+  }));
+}
+
+function docsMentioning(haystacks: ReturnType<typeof mentionIndex>, key: string) {
+  if (key.length <= 2) return [] as string[];
+  return haystacks.filter((row) => row.hay.includes(key)).map((row) => row.id);
+}
+
 /** degree = distinct neighboring names linked by a latest triple. sourceDocuments are newest first. */
 export function entityCatalog(uid: string) {
   const state = getState();
@@ -1184,9 +1197,10 @@ export function entityCatalog(uid: string) {
   const triples = state.triples.filter((row) => tags.has(row.containerTag) && canRead(uid, row) && row.isLatest !== false);
   const neighbors = new Map<string, Set<string>>();
   const sources = new Map<string, Set<string>>();
-  const link = (left: string, right: string, docId?: string) => {
-    const key = left.trim().toLowerCase();
-    const other = right.trim().toLowerCase();
+  const haystacks = mentionIndex(docs);
+  const link = (left: unknown, right: unknown, docId?: string) => {
+    const key = storedKey(left);
+    const other = storedKey(right);
     if (!key || !other || key === other) return;
     const bag = neighbors.get(key) || new Set<string>();
     bag.add(other);
@@ -1198,24 +1212,24 @@ export function entityCatalog(uid: string) {
     }
   };
   for (const row of triples) {
-    const docId = row.gov?.sourceRef || '';
+    const docId = storedText(row.gov?.sourceRef);
     link(row.subject, row.object, docId);
     link(row.object, row.subject, docId);
   }
   return state.entities
     .filter((entity) => tags.has(entity.containerTag))
     .map((entity) => {
-      const key = entity.name.trim().toLowerCase();
-      const mentioned = docs.filter((doc) => key.length > 2 && `${doc.title}\n${doc.text}`.toLowerCase().includes(key)).map((doc) => doc.id);
+      const key = storedKey(entity.name);
+      const mentioned = docsMentioning(haystacks, key);
       const ids = new Set([...(sources.get(key) || []), ...mentioned]);
       const sourceDocuments = [...ids]
         .map((id) => byId.get(id))
         .filter((doc): doc is NonNullable<typeof doc> => !!doc)
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .map((doc) => ({ id: doc.id, title: doc.title, createdAt: doc.createdAt, source: doc.source }));
+        .sort((a, b) => storedText(b.createdAt).localeCompare(storedText(a.createdAt)))
+        .map((doc) => ({ id: doc.id, title: storedText(doc.title), createdAt: storedText(doc.createdAt), source: storedText(doc.source) }));
       return {
         id: entity.id,
-        name: entity.name,
+        name: storedText(entity.name),
         containerTag: entity.containerTag,
         createdAt: sourceDocuments[0]?.createdAt || '',
         degree: neighbors.get(key)?.size || 0,
@@ -1313,7 +1327,10 @@ export function graphPayload(containerTag?: string | null, uid?: string, scope: 
   const state = getState();
   const tags = new Set<string>();
   const spaceOk = (kind: string) => scope === 'all' || (scope === 'private' ? kind === 'private' : kind === 'team' || kind === 'org');
-  const kindOf = (tag: string) => (tag.startsWith('tm_') ? 'team' : tag.startsWith('org_') ? 'org' : 'private');
+  const kindOf = (tag: string) => {
+    const value = storedText(tag);
+    return value.startsWith('tm_') ? 'team' : value.startsWith('org_') ? 'org' : 'private';
+  };
   if (containerTag) {
     if ((!uid || canAccessTag(uid, containerTag)) && spaceOk(kindOf(containerTag))) tags.add(containerTag);
   } else if (uid) {
@@ -1325,34 +1342,35 @@ export function graphPayload(containerTag?: string | null, uid?: string, scope: 
   if (!tags.size) return { nodes: [], edges: [], pathExample: null, tags: [] as string[] };
   const inScope = (tag: string) => tags.has(tag);
   const triples = state.triples.filter((t) => inScope(t.containerTag) && (!uid || canRead(uid, t)));
-  const keep = new Set(triples.flatMap((t) => [t.subject.toLowerCase(), t.object.toLowerCase()]));
-  const entities = state.entities.filter((e) => inScope(e.containerTag) && (keep.size === 0 || keep.has(e.name.toLowerCase())));
+  const keep = new Set(triples.flatMap((t) => [storedKey(t.subject), storedKey(t.object)]).filter(Boolean));
+  const entities = state.entities.filter((e) => inScope(e.containerTag) && (keep.size === 0 || keep.has(storedKey(e.name))));
   const docs = state.documents.filter((d) => inScope(d.containerTag) && (!uid || canRead(uid, d)) && (uid || !d.forgotten));
 
   const byName = new Map<string, string>();
   for (const e of entities) {
-    const key = e.name.trim().toLowerCase();
+    const key = storedKey(e.name);
     if (key && !byName.has(key)) byName.set(key, e.id);
   }
 
   const extraNodes: { id: string; label: string; kind: 'memory'; type: string }[] = [];
-  const nodeIdFor = (name: string) => {
-    const key = String(name || '').trim().toLowerCase();
+  const nodeIdFor = (name: unknown) => {
+    const label = storedText(name).trim();
+    const key = label.toLowerCase();
     if (!key) return '';
     if (byName.has(key)) return byName.get(key)!;
     const id = `lit_${sha(key).slice(0, 12)}`;
     byName.set(key, id);
-    extraNodes.push({ id, label: name, kind: 'memory', type: 'mention' });
+    extraNodes.push({ id, label, kind: 'memory', type: 'mention' });
     return id;
   };
 
   const factRow = (t: (typeof triples)[number]) => ({
     id: t.id,
-    subject: t.subject,
-    predicate: t.predicate,
-    object: t.object,
-    evidence: t.evidence,
-    originalText: t.originalText || '',
+    subject: storedText(t.subject),
+    predicate: storedText(t.predicate),
+    object: storedText(t.object),
+    evidence: storedText(t.evidence),
+    originalText: storedText(t.originalText),
     isLatest: t.isLatest !== false,
     derived: !!t.derived,
     containerTag: t.containerTag,
@@ -1363,10 +1381,17 @@ export function graphPayload(containerTag?: string | null, uid?: string, scope: 
     updatedAt: t.updatedAt,
   });
 
-  const factsAbout = (name: string) => {
-    const key = String(name || '').trim().toLowerCase();
-    return triples.filter((t) => t.subject.toLowerCase() === key || t.object.toLowerCase() === key).map(factRow);
-  };
+  const factsByKey = new Map<string, ReturnType<typeof factRow>[]>();
+  for (const triple of triples) {
+    const row = factRow(triple);
+    for (const key of new Set([storedKey(triple.subject), storedKey(triple.object)])) {
+      if (!key) continue;
+      const bag = factsByKey.get(key);
+      if (bag) bag.push(row);
+      else factsByKey.set(key, [row]);
+    }
+  }
+  const factsAbout = (name: unknown) => factsByKey.get(storedKey(name)) || [];
 
   const edges = triples
     .map((t) => {
@@ -1377,12 +1402,12 @@ export function graphPayload(containerTag?: string | null, uid?: string, scope: 
         id: t.id,
         source,
         target,
-        label: t.predicate,
+        label: storedText(t.predicate),
         isLatest: t.isLatest !== false,
         derived: !!t.derived,
-        subject: t.subject,
-        object: t.object,
-        evidence: t.evidence,
+        subject: storedText(t.subject),
+        object: storedText(t.object),
+        evidence: storedText(t.evidence),
         containerTag: t.containerTag,
       };
     })
@@ -1400,9 +1425,10 @@ export function graphPayload(containerTag?: string | null, uid?: string, scope: 
     }[];
 
   for (const doc of docs.slice(0, 12)) {
-    const hay = `${doc.title}\n${doc.text}`.toLowerCase();
+    const hay = `${storedText(doc.title)}\n${storedText(doc.text)}`.toLowerCase();
     for (const e of entities) {
-      if (e.name.length > 3 && hay.includes(e.name.toLowerCase())) {
+      const name = storedText(e.name);
+      if (name.length > 3 && hay.includes(name.toLowerCase())) {
         edges.push({
           id: `docent_${doc.id}_${e.id}`,
           source: doc.id,
@@ -1410,8 +1436,8 @@ export function graphPayload(containerTag?: string | null, uid?: string, scope: 
           label: 'mentions',
           isLatest: true,
           derived: false,
-          subject: doc.title,
-          object: e.name,
+          subject: storedText(doc.title),
+          object: name,
           evidence: '',
           containerTag: doc.containerTag,
         });
@@ -1419,11 +1445,13 @@ export function graphPayload(containerTag?: string | null, uid?: string, scope: 
     }
   }
 
+  const edged = new Set(edges.map((edge) => edge.id));
+
   return {
     nodes: [
       ...docs.map((d) => ({
         id: d.id,
-        label: d.title,
+        label: storedText(d.title),
         kind: 'document' as const,
         source: d.source,
         mime: d.mime,
@@ -1434,33 +1462,33 @@ export function graphPayload(containerTag?: string | null, uid?: string, scope: 
         createdAt: d.createdAt,
         processingStatus: d.processingStatus || 'done',
         memoryStatusReason: d.memoryStatusReason || '',
-        text: String(d.text || '').slice(0, 4000),
-        originalText: d.originalText || '',
+        text: storedText(d.text).slice(0, 4000),
+        originalText: storedText(d.originalText),
         facts: factsAbout(d.title),
       })),
       ...docs
         .filter((d) => {
-          const original = String(d.originalText || '').trim();
+          const original = storedText(d.originalText).trim();
           if (!original) return false;
-          return !triples.some((t) => t.containerTag === d.containerTag && String(t.originalText || '').trim() === original);
+          return !triples.some((t) => t.containerTag === d.containerTag && storedText(t.originalText).trim() === original);
         })
         .map((d) => ({
           id: `note_${d.id}`,
-          label: documentTitle('', String(d.originalText || d.text || '')),
+          label: documentTitle('', storedText(d.originalText) || storedText(d.text)),
           kind: 'memory' as const,
           type: 'note',
           source: d.source,
           containerTag: d.containerTag,
           createdAt: d.createdAt,
-          text: d.originalText || '',
-          originalText: d.originalText || '',
+          text: storedText(d.originalText),
+          originalText: storedText(d.originalText),
           facts: [] as ReturnType<typeof factRow>[],
         })),
       ...entities.map((e) => {
         const facts = factsAbout(e.name);
         return {
           id: e.id,
-          label: e.name,
+          label: storedText(e.name),
           kind: 'memory' as const,
           type: e.type,
           containerTag: e.containerTag,
@@ -1472,17 +1500,18 @@ export function graphPayload(containerTag?: string | null, uid?: string, scope: 
       }),
       ...extraNodes.map((n) => {
         const facts = factsAbout(n.label);
+        const orphanFacts = facts.filter((fact) => !edged.has(fact.id));
         return {
           ...n,
           containerTag: facts[0]?.containerTag,
           createdAt: addedAt(facts),
           originalText: facts.find((f) => f.originalText)?.originalText || '',
-          facts,
+          ...(orphanFacts.length ? { facts: orphanFacts } : {}),
         };
       }),
     ],
     edges,
-    pathExample: triples[0] ? shortestPath(triples, triples[0].subject, triples[0].object, triples[0].containerTag) : null,
+    pathExample: triples[0] ? shortestPath(triples, storedText(triples[0].subject), storedText(triples[0].object), triples[0].containerTag) : null,
     tags: [...tags],
   };
 }

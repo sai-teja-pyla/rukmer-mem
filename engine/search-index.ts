@@ -225,7 +225,7 @@ function rebuild() {
     if (!retired) addText(t.containerTag, t.id, text);
   }
   for (const e of state.entities) {
-    const key = e.name.trim().toLowerCase();
+    const key = String(e.name || '').trim().toLowerCase();
     if (key.length < 2 || key === 'user') continue;
     let table = entityIds.get(e.containerTag);
     if (!table) {

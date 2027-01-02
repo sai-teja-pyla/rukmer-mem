@@ -21,6 +21,7 @@
     "org-cross-member": "tsx engine/org-cross-member-test.ts",
     "history-import": "tsx engine/history-import-test.ts",
     "graph-routes": "tsx engine/graph-routes-test.ts",
+    "graph-perf": "tsx engine/graph-perf-test.ts",
     "request-log": "tsx engine/request-log-test.ts",
     "tier1-upgrades": "tsx engine/tier1-upgrades-test.ts",
     "mcp-oauth": "tsx engine/mcp-oauth-test.ts",

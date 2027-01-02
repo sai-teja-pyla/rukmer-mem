@@ -18,7 +18,7 @@ export type IncomingFact = {
 };
 
 function keyOf(tag: string, subject: string, predicate: string) {
-  return `${tag}::${subject.trim().toLowerCase()}::${predicate.trim().toLowerCase()}`;
+  return `${tag}::${String(subject || '').trim().toLowerCase()}::${String(predicate || '').trim().toLowerCase()}`;
 }
 
 export function upsertFacts(tag: string, facts: IncomingFact[], evidence = '', gov?: MemoryGov, originalText = '') {
@@ -37,7 +37,7 @@ export function upsertFacts(tag: string, facts: IncomingFact[], evidence = '', g
     const latest = state.triples.find(
       (t) => t.isLatest !== false && keyOf(t.containerTag, t.subject, t.predicate) === keyOf(tag, subject, predicate)
     );
-    const sameObject = latest && latest.object.trim().toLowerCase() === object.toLowerCase();
+    const sameObject = latest && String(latest.object || '').trim().toLowerCase() === object.toLowerCase();
 
     const cleanEvidence = gov?.tenantId ? redactText(gov.tenantId, evidence).text : evidence;
     const cleanOriginal = String(gov?.tenantId ? redactText(gov.tenantId, originalText).text : originalText || '')
@@ -100,7 +100,7 @@ export function deriveFacts(tag: string) {
 
   for (const job of latest.filter((t) => /works_at|employed_at|job|works for/i.test(t.predicate))) {
     const orgLoc = latest.find(
-      (t) => t.subject.toLowerCase() === job.object.toLowerCase() && /located|based|in/i.test(t.predicate)
+      (t) => String(t.subject || '').toLowerCase() === String(job.object || '').toLowerCase() && /located|based|in/i.test(String(t.predicate || ''))
     );
     if (orgLoc) {
       incoming.push({
@@ -116,7 +116,7 @@ export function deriveFacts(tag: string) {
     incoming.push({ subject: t.object, predicate: 'partner_of', object: t.subject, kind: 'derive' });
   }
   for (const t of latest.filter((x) => x.predicate === 'reports_to')) {
-    const boss = latest.find((x) => x.subject.toLowerCase() === t.object.toLowerCase() && x.predicate === 'works_at');
+    const boss = latest.find((x) => String(x.subject || '').toLowerCase() === String(t.object || '').toLowerCase() && x.predicate === 'works_at');
     if (boss) incoming.push({ subject: t.subject, predicate: 'member_of', object: boss.object, kind: 'derive' });
   }
 

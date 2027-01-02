@@ -73,6 +73,7 @@ import {
   startRetentionLoop,
 } from './governance.js';
 import { isProduction, publicError, rateLimit, rejectIdentityOverride, sanitizePlain, securityStatus } from './security.js';
+import { gzipJson } from './compress.js';
 import { sendLoiCopy } from '../src/utils/mailer.js';
 import { LOI_VERSION } from '../src/legal/loi.js';
 
@@ -266,6 +267,7 @@ export async function bootMemoryEngine() {
 }
 
 export function mountMemoryEngine(app: Express) {
+  app.use(gzipJson);
   app.use((req, res, next) => {
     if (storeIsReady() || !engineRoute(req.path) || req.path === '/health') return next();
     privateNoStore(res);
@@ -855,26 +857,55 @@ export function mountMemoryEngine(app: Express) {
   });
 
   app.get('/v4/graph', (req, res) => {
+    const started = Date.now();
+    privateNoStore(res);
+    const requested = String(req.query.containerTag || '').trim();
+    const scopeRaw = String(req.query.scope || 'all');
+    const scope = scopeRaw === 'private' || scopeRaw === 'team' ? scopeRaw : 'all';
+    let docCount = 0;
+    const logGraph = (status: number, error: string, slow = false) => {
+      const payload = {
+        severity: status >= 400 ? 'ERROR' : 'WARNING',
+        message: status >= 400 ? 'v4/graph failed' : 'v4/graph slow',
+        route: '/v4/graph',
+        status,
+        scope,
+        docCount,
+        durationMs: Date.now() - started,
+        error,
+      };
+      if (status >= 400) console.error(JSON.stringify(payload));
+      else if (slow) console.warn(JSON.stringify(payload));
+    };
     try {
-      privateNoStore(res);
       const uid = uidOf(req);
-      const requested = String(req.query.containerTag || '').trim();
-      const scope = String(req.query.scope || 'all');
-      const payload = graphPayload(requested ? tagOf(req) : undefined, uid, scope === 'private' || scope === 'team' ? scope : 'all');
-      const catalog = new Map(entityCatalog(uid).map((entity) => [entity.id, entity]));
-      payload.nodes = payload.nodes.map((node) => {
-        const extra = catalog.get(node.id);
-        return extra ? { ...node, degree: extra.degree, sourceDocuments: extra.sourceDocuments } : node;
-      });
+      const payload = graphPayload(requested ? tagOf(req) : undefined, uid, scope);
+      docCount = (payload.nodes || []).filter((node) => node.kind === 'document').length;
       if (String(req.query.sort || '') === 'degree') {
+        const degree = new Map<string, number>();
+        for (const edge of payload.edges || []) {
+          const source = String(edge.source || '');
+          const target = String(edge.target || '');
+          if (source) degree.set(source, (degree.get(source) || 0) + 1);
+          if (target) degree.set(target, (degree.get(target) || 0) + 1);
+        }
+        payload.nodes = payload.nodes.map((node) => ({ ...node, degree: degree.get(node.id) || 0 })) as typeof payload.nodes;
         const docs = payload.nodes.filter((node) => node.kind === 'document');
         const rest = payload.nodes
           .filter((node) => node.kind !== 'document')
-          .sort((a, b) => Number(b.degree || 0) - Number(a.degree || 0) || String(a.label || '').localeCompare(String(b.label || '')));
+          .sort((a, b) => Number((b as { degree?: number }).degree || 0) - Number((a as { degree?: number }).degree || 0) || String(a.label || '').localeCompare(String(b.label || '')));
         payload.nodes = [...docs, ...rest];
       }
       res.json(payload);
+      if (Date.now() - started >= 2000) logGraph(200, '', true);
     } catch (e: any) {
+      const status = e?.status && e.status >= 400 && e.status < 600 ? e.status : 500;
+      try {
+        docCount = getState().documents.filter((doc) => !doc.forgotten).length;
+      } catch {
+        /* store may be unavailable */
+      }
+      logGraph(status, String(e?.message || e || 'unknown'));
       fail(res, e);
     }
   });

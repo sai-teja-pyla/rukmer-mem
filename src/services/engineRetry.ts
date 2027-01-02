@@ -24,6 +24,10 @@ function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function logMemoryRequestFailure(info: { url: string; method: string; status?: number; durationMs: number; error: string }) {
+  console.warn('[memory-request]', info);
+}
+
 export async function requestJson(url: string, init?: RequestInit, opts: RequestOpts = {}) {
   const fetchImpl = opts.fetchImpl || fetch;
   const wait = opts.wait || sleep;
@@ -31,6 +35,7 @@ export async function requestJson(url: string, init?: RequestInit, opts: Request
   const method = methodOf(init);
   let transient = 0;
   let refreshed = false;
+  const started = Date.now();
 
   for (;;) {
     const headers = { ...(opts.headers ? await opts.headers() : {}), ...((init?.headers as Record<string, string>) || {}) };
@@ -43,6 +48,7 @@ export async function requestJson(url: string, init?: RequestInit, opts: Request
         transient += 1;
         continue;
       }
+      logMemoryRequestFailure({ url, method, durationMs: Date.now() - started, error: 'Could not reach the memory store' });
       throw new Error('Could not reach the memory store');
     }
 
@@ -78,9 +84,20 @@ export async function requestJson(url: string, init?: RequestInit, opts: Request
         : loading
           ? 'Memory is still loading. Try again.'
           : data.error || `Memory engine ${res.status}`;
-      throw new Error(typeof message === 'string' ? message : `Memory engine ${res.status}`);
+      const error = typeof message === 'string' ? message : `Memory engine ${res.status}`;
+      logMemoryRequestFailure({ url, method, status: res.status, durationMs: Date.now() - started, error });
+      throw new Error(error);
     }
-    if (!parsed && raw) throw new Error('Memory engine returned a non-JSON response');
+    if (!parsed && raw) {
+      logMemoryRequestFailure({
+        url,
+        method,
+        status: res.status,
+        durationMs: Date.now() - started,
+        error: 'Memory engine returned a non-JSON response',
+      });
+      throw new Error('Memory engine returned a non-JSON response');
+    }
     return data;
   }
 }

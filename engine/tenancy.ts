@@ -89,10 +89,12 @@ export function activeTeamMember(actor: string, teamId: string) {
 }
 
 export function canAccessTag(uid: string, tag: string) {
-  if (ownsTag(uid, tag)) return true;
-  if (tag.startsWith('tm_')) return !!activeTeamMember(uid, tag.slice(3));
-  if (!tag.startsWith('org_')) return false;
-  return getState().orgMembers.some((m) => m.orgId === tag && m.uid === uid && m.status !== 'removed');
+  const value = String(tag || '');
+  if (!value) return false;
+  if (ownsTag(uid, value)) return true;
+  if (value.startsWith('tm_')) return !!activeTeamMember(uid, value.slice(3));
+  if (!value.startsWith('org_')) return false;
+  return getState().orgMembers.some((m) => m.orgId === value && m.uid === uid && m.status !== 'removed');
 }
 
 export function resolveScopeTag(

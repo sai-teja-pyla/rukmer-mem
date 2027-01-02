@@ -153,7 +153,10 @@ const newestFirst = sources.every((row: { sourceDocuments: { createdAt?: string 
 );
 check('entities sort by degree and sources are newest first', entities.status === 200 && sorted && newestFirst, `n=${degrees.length}`);
 const graph = await hit('GET', '/v4/graph?sort=degree');
-check('graph entities carry degree and sources', (graph.json.nodes || []).filter((node: { degree?: number }) => node.degree != null).every((node: { sourceDocuments?: unknown }) => Array.isArray(node.sourceDocuments)));
+const ranked = (graph.json.nodes || []).filter((node: { kind?: string }) => node.kind !== 'document');
+const graphDegrees = ranked.map((node: { degree?: number }) => Number(node.degree || 0));
+const degreeSorted = [...graphDegrees].sort((a, b) => b - a).every((value, index) => value === graphDegrees[index]);
+check('graph sort=degree ranks nodes without catalog enrichment', graph.status === 200 && ranked.length > 0 && degreeSorted && ranked.every((node: { sourceDocuments?: unknown }) => node.sourceDocuments == null), `n=${ranked.length}`);
 
 const coffee = await hit('POST', '/v3/documents', { text: 'Nori prefers black coffee every morning.', title: 'Coffee' }, {}, 'injectuser');
 let coffeeDoc = coffee.json.document;

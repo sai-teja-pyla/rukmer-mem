@@ -1306,21 +1306,27 @@ export function htmlToText(html: string) {
 }
 
 export function shortestPath(triples: TripleRec[], from: string, to: string, tag: string) {
+  const start = String(from || '');
+  const goal = String(to || '');
+  if (!start || !goal) return null;
   const scoped = triples.filter((t) => t.containerTag === tag);
   const adj = new Map<string, string[]>();
   for (const t of scoped) {
-    if (!adj.has(t.subject)) adj.set(t.subject, []);
-    adj.get(t.subject)!.push(t.object);
+    const subject = String(t.subject || '');
+    const object = String(t.object || '');
+    if (!subject || !object) continue;
+    if (!adj.has(subject)) adj.set(subject, []);
+    adj.get(subject)!.push(object);
   }
-  const q = [[from]];
-  const seen = new Set([from.toLowerCase()]);
+  const q = [[start]];
+  const seen = new Set([start.toLowerCase()]);
   while (q.length) {
     const path = q.shift()!;
     const last = path[path.length - 1];
-    if (last.toLowerCase() === to.toLowerCase()) return path;
+    if (String(last || '').toLowerCase() === goal.toLowerCase()) return path;
     for (const nxt of adj.get(last) || []) {
-      const key = nxt.toLowerCase();
-      if (seen.has(key)) continue;
+      const key = String(nxt || '').toLowerCase();
+      if (!key || seen.has(key)) continue;
       seen.add(key);
       q.push([...path, nxt]);
     }
