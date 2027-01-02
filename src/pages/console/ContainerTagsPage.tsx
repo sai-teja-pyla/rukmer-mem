@@ -13,7 +13,7 @@ export default function ContainerTagsPage() {
   const [q, setQ] = useState('');
   const [kind, setKind] = useState<'all' | 'documents' | 'memories'>('all');
   const [teams, setTeams] = useState<{ id?: string; name?: string; tag?: string }[]>([]);
-  const resource = useMemoryResource(() => engine.tags(memoryScope) as Promise<{ tags?: TagRow[] }>, { reloadKey: memoryScope });
+  const resource = useMemoryResource(() => engine.tags(memoryScope) as Promise<{ tags?: TagRow[] }>, { key: 'tags', reloadKey: memoryScope });
   useEffect(() => {
     void engine.teams().then((out) => setTeams(out.teams || [])).catch(() => setTeams([]));
   }, []);

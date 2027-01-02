@@ -9,14 +9,15 @@ export function linkEntities(tag: string) {
   const groups = new Map<string, { name: string; ids: string[] }>();
   for (const t of facts) {
     for (const name of [t.subject, t.object]) {
-      const key = name.trim().toLowerCase();
+      const label = String(name || '').trim();
+      const key = label.toLowerCase();
       if (key.length < 2 || SKIP.has(key)) continue;
-      const row = groups.get(key) || { name: name.trim(), ids: [] };
+      const row = groups.get(key) || { name: label, ids: [] };
       if (!row.ids.includes(t.id)) row.ids.push(t.id);
       groups.set(key, row);
     }
   }
-  const known = new Map(state.entities.filter((e) => e.containerTag === tag).map((e) => [e.name.toLowerCase(), e]));
+  const known = new Map(state.entities.filter((e) => e.containerTag === tag).map((e) => [String(e.name || '').toLowerCase(), e]));
   for (const [key, row] of groups) {
     let ent = known.get(key);
     if (!ent) {

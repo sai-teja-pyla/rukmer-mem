@@ -77,16 +77,37 @@ export default function MemoryGraphPage() {
   const overlay = useOverlayChrome()
   const resource = useMemoryResource(
     async () => {
-      const [data, tags] = await Promise.all([engine.graph(undefined, memoryScope), engine.tags(memoryScope)])
-      return {
-        graph: { nodes: data.nodes || [], edges: data.edges || [], tags: data.tags || [] } as ApiGraph,
-        tags: (tags.tags || []) as { tag: string; memories: number }[],
+      const started = Date.now()
+      try {
+        const [data, tags] = await Promise.all([engine.graph(undefined, memoryScope), engine.tags(memoryScope)])
+        return {
+          graph: { nodes: data.nodes || [], edges: data.edges || [], tags: data.tags || [] } as ApiGraph,
+          tags: (tags.tags || []) as { tag: string; memories: number }[],
+        }
+      } catch (err) {
+        console.warn('[memory-graph] load failed', {
+          scope: memoryScope,
+          durationMs: Date.now() - started,
+          error: err instanceof Error ? err.message : String(err),
+        })
+        throw err
       }
     },
-    { enabled: !!homeTag, reloadKey: memoryScope }
+    { enabled: !!homeTag, key: 'graph', reloadKey: memoryScope }
   )
-  const graph = resource.placeholder ? EMPTY_API : resource.data?.graph || EMPTY_API
-  const tagRows = resource.placeholder ? [] : resource.data?.tags || []
+  const graphLoaded = Array.isArray(resource.data?.graph?.nodes)
+  const missingGraph = resource.phase === 'ready' && !resource.placeholder && resource.data != null && !graphLoaded
+  const [missingRetry, setMissingRetry] = useState(0)
+  useEffect(() => {
+    setMissingRetry(0)
+  }, [memoryScope])
+  useEffect(() => {
+    if (!missingGraph || missingRetry > 0) return
+    setMissingRetry(1)
+    resource.reload()
+  }, [missingGraph, missingRetry, resource])
+  const graph = resource.placeholder || !graphLoaded ? EMPTY_API : resource.data?.graph || EMPTY_API
+  const tagRows = resource.placeholder || !graphLoaded ? [] : resource.data?.tags || []
   const [teams, setTeams] = useState<SpaceRef[]>([])
   const [space, setSpace] = useState('all')
   const [menuOpen, setMenuOpen] = useState(false)
@@ -149,11 +170,15 @@ export default function MemoryGraphPage() {
 
   const memoryCount = countMemories(tagRows, space)
   const spaceName = labelSpace(space, { homeTag, teams }).label
-  const loadPhase = graphView(
-    resource.placeholder || resource.phase === 'loading' ? 'loading' : resource.phase,
-    memoryCount,
-    model.nodes.length > 0
-  )
+  const loadPhase = missingGraph
+    ? missingRetry > 0 && resource.phase !== 'loading'
+      ? 'error'
+      : 'loading'
+    : graphView(
+        resource.placeholder || resource.phase === 'loading' ? 'loading' : resource.phase,
+        memoryCount,
+        model.nodes.length > 0
+      )
   const matchCount = useMemo(() => {
     const q = query.trim()
     if (!q) return null

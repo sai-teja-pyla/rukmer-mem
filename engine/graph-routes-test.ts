@@ -5,6 +5,7 @@
  */
 import express from 'express';
 import fs from 'fs';
+import http from 'http';
 import os from 'os';
 import path from 'path';
 
@@ -128,6 +129,89 @@ check(
 
 const other = await hit('/v4/graph', 'someoneelse');
 check('another user does not receive the seeded graph', other.status === 200 && !JSON.stringify(other.body).includes('jasmine tea'));
+
+getState().triples.push({
+  id: 'trip_null',
+  containerTag: tag,
+  subject: null as unknown as string,
+  predicate: null as unknown as string,
+  object: null as unknown as string,
+  evidence: null as unknown as string,
+  isLatest: true,
+  derived: false,
+  validFrom: now,
+  validTo: null,
+  kind: 'assert',
+});
+getState().entities.push({
+  id: 'ent_null',
+  containerTag: tag,
+  name: null as unknown as string,
+  type: 'topic',
+});
+getState().documents.push({
+  id: 'doc_null',
+  containerTag: tag,
+  title: null as unknown as string,
+  source: 'memory',
+  mime: 'text/plain',
+  text: null as unknown as string,
+  createdAt: now,
+  forgotten: false,
+});
+const nullGraph = await hit('/v4/graph', USER);
+const nullTags = await hit('/v3/tags', USER);
+check('null stored graph fields still return 200', nullGraph.status === 200 && Array.isArray(nullGraph.body.nodes), JSON.stringify(nullGraph.body).slice(0, 180));
+check('null stored tag fields still return 200', nullTags.status === 200 && Array.isArray(nullTags.body.tags), JSON.stringify(nullTags.body).slice(0, 180));
+
+getState().orgs.push({ id: 'org_graph', name: 'Graph Org', createdBy: USER, createdAt: now });
+getState().orgMembers.push({ orgId: 'org_graph', uid: USER, role: 'owner', status: 'active', joinedAt: now });
+getState().documents.push({
+  id: 'doc_org',
+  containerTag: 'org_graph',
+  title: 'Org note',
+  source: 'memory',
+  mime: 'text/plain',
+  text: 'Organization launch window is April',
+  createdAt: now,
+  forgotten: false,
+});
+getState().triples.push({
+  id: 'trip_org',
+  containerTag: 'org_graph',
+  subject: 'Launch',
+  predicate: 'plans',
+  object: 'April',
+  evidence: 'org seed',
+  isLatest: true,
+  derived: false,
+  validFrom: now,
+  validTo: null,
+  kind: 'assert',
+});
+const teamGraph = await hit('/v4/graph?scope=team', USER);
+check(
+  'team scope graph returns organization memories',
+  teamGraph.status === 200 && JSON.stringify(teamGraph.body).includes('April') && !JSON.stringify(teamGraph.body).includes('jasmine tea')
+);
+
+const gzipHeaders = await new Promise<{ encoding: string; rawLength: number }>((resolve, reject) => {
+  const req = http.get(
+    {
+      hostname: '127.0.0.1',
+      port,
+      path: '/v4/graph',
+      headers: { 'x-rukmer-user': USER, 'accept-encoding': 'gzip' },
+    },
+    (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (chunk) => chunks.push(chunk as Buffer));
+      res.on('end', () => resolve({ encoding: String(res.headers['content-encoding'] || ''), rawLength: Buffer.concat(chunks).length }));
+    }
+  );
+  req.on('error', reject);
+});
+check('graph JSON is gzipped when the client accepts gzip', gzipHeaders.encoding === 'gzip' && gzipHeaders.rawLength > 0, JSON.stringify(gzipHeaders));
 
 const boom = await hit('/v4/store-boom', USER);
 const healthAfterBoom = await hit('/health');

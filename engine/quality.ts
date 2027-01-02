@@ -211,9 +211,9 @@ export function pruneJunkMemory() {
   const beforeE = state.entities.length;
   state.triples = state.triples.filter(isUsefulFact);
   const keep = new Set(
-    state.triples.flatMap((t) => [t.subject.toLowerCase(), t.object.toLowerCase()])
+    state.triples.flatMap((t) => [String(t.subject || '').toLowerCase(), String(t.object || '').toLowerCase()].filter(Boolean))
   );
-  state.entities = state.entities.filter((e) => !isJunkName(e.name) && keep.has(e.name.toLowerCase()));
+  state.entities = state.entities.filter((e) => !isJunkName(e.name) && keep.has(String(e.name || '').toLowerCase()));
   if (state.triples.length !== beforeT || state.entities.length !== beforeE) saveState();
   return { triplesRemoved: beforeT - state.triples.length, entitiesRemoved: beforeE - state.entities.length };
 }
